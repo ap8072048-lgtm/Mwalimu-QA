@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
@@ -397,7 +396,7 @@ fun ProfileScreen(
                     }
                 }
 
-                // Details card
+                // Details card (only shows populated optional details + summary)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -405,28 +404,32 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        ProfileInfoRow(
-                            icon = Icons.Outlined.School,
-                            label = "School / Institution",
-                            value = profile.school.ifBlank { "Not added yet" }
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                        ProfileInfoRow(
-                            icon = Icons.Outlined.Schedule,
-                            label = strings.officeHoursLabel,
-                            value = profile.officeHours.ifBlank { "Not set" }
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        if (profile.school.isNotBlank()) {
+                            ProfileInfoRow(
+                                icon = Icons.Outlined.School,
+                                label = "School",
+                                value = profile.school
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        if (profile.officeHours.isNotBlank()) {
+                            ProfileInfoRow(
+                                icon = Icons.Outlined.Schedule,
+                                label = strings.officeHoursLabel,
+                                value = profile.officeHours
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
                         ProfileInfoRow(
                             icon = Icons.Outlined.Lock,
-                            label = "Private Google Email",
-                            value = privateEmail.ifBlank { "Protected by Google Sign-In" }
+                            label = "Google Account",
+                            value = privateEmail.ifBlank { "Signed in with Google" }
                         )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -434,17 +437,8 @@ fun ProfileScreen(
                         )
                         ProfileInfoRow(
                             icon = Icons.Outlined.Info,
-                            label = strings.navChats,
-                            value = "$conversationCount ${if (conversationCount == 1) "chat" else "chats"}"
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                        ProfileInfoRow(
-                            icon = Icons.Outlined.BookmarkBorder,
-                            label = strings.savedTitle,
-                            value = "$savedNotesCount ${if (savedNotesCount == 1) "note" else "notes"}"
+                            label = "Activity",
+                            value = "$conversationCount ${if (conversationCount == 1) "chat" else "chats"} · $savedNotesCount ${if (savedNotesCount == 1) "saved note" else "saved notes"}"
                         )
                     }
                 }
@@ -507,28 +501,6 @@ fun ProfileScreen(
                             }
                         }
                     }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Mwalimu Q&A",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = strings.safetyTipBanner,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                    )
                 }
             }
 

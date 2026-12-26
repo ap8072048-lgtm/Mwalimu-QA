@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,7 +139,6 @@ import com.example.ui.components.PhotoMarkupDialog
 import com.example.ui.components.ReportUserDialog
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.SubjectPickerDialog
-import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.canPreviewDocumentInApp
 import com.example.ui.components.formatDateDivider
@@ -213,7 +213,7 @@ fun ChatScreen(
     var showClearChatDialog by remember { mutableStateOf(false) }
     var showChatInfo by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var unseenWhileScrolledUp by remember { mutableIntStateOf(0) }
     var prevVisibleCount by remember { mutableIntStateOf(-1) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -250,6 +250,12 @@ fun ChatScreen(
         if (uri != null) viewModel.attachImage(context, uri)
     }
 
+    val legacyPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) viewModel.attachImage(context, uri)
+    }
+
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -273,18 +279,27 @@ fun ChatScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
-        pendingCameraUri = null
+        val uri = pendingCameraUriString?.let(Uri::parse)
+        pendingCameraUriString = null
         if (success && uri != null) viewModel.attachImage(context, uri)
+    }
+
+    val launchCamera: () -> Unit = {
+        runCatching {
+            val uri = MediaCodecHelper.createCameraCaptureUri(context)
+            pendingCameraUriString = uri.toString()
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraUriString = null
+            viewModel.showMessage("No camera app available on this device.")
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val uri = MediaCodecHelper.createCameraCaptureUri(context)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
+            launchCamera()
         } else {
             viewModel.showMessage(strings.cameraPermissionNeeded)
         }
@@ -551,7 +566,12 @@ fun ChatScreen(
                                                 subtitleColor = MaterialTheme.colorScheme.primary
                                             }
                                             isGroup -> {
-                                                subtitleText = "${conversation?.participantUids?.size ?: 0} ${strings.membersTab.lowercase()}"
+                                                val parts = buildList {
+                                                    add("${conversation?.participantUids?.size ?: 0} ${strings.membersTab.lowercase()}")
+                                                    if (subjectTag.isNotBlank()) add(subjectTag)
+                                                    if (isSolved) add(strings.statusSolved)
+                                                }
+                                                subtitleText = parts.joinToString(" · ")
                                                 subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                             else -> {
@@ -560,7 +580,12 @@ fun ChatScreen(
                                                     strings.onlineNow,
                                                     strings.lastSeenPrefix
                                                 )
-                                                subtitleText = presence.ifBlank { otherRole.label }
+                                                val parts = buildList {
+                                                    add(presence.ifBlank { otherRole.label })
+                                                    if (subjectTag.isNotBlank()) add(subjectTag)
+                                                    if (isSolved) add(strings.statusSolved)
+                                                }
+                                                subtitleText = parts.joinToString(" · ")
                                                 subtitleColor = if (otherProfile?.isRecentlyActive() == true) OnlineGreen
                                                 else MaterialTheme.colorScheme.onSurfaceVariant
                                             }
@@ -674,70 +699,6 @@ fun ChatScreen(
                                 }
                             }
                         )
-                    }
-
-                    // Status & Subject pill strip
-                    if (!selectionMode && conversation != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(horizontal = 14.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                color = if (isSolved) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .clickable { viewModel.toggleSolvedStatus() }
-                                    .testTag("toggle_solved_chip")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isSolved) {
-                                        Icon(
-                                            Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = if (isSolved) strings.statusSolved else strings.statusOpen,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isSolved) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                            if (subjectTag.isNotBlank()) {
-                                SubjectTagPill(
-                                    subject = subjectTag,
-                                    modifier = Modifier.clickable { showSubjectPicker = true }
-                                )
-                            }
-                            if (isMutedChat) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.VolumeOff,
-                                    contentDescription = strings.muteChat,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            if (isPinnedChat) {
-                                Icon(
-                                    Icons.Rounded.PushPin,
-                                    contentDescription = strings.pinChat,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
                     }
 
                     // Offline / syncing banner
@@ -941,9 +902,17 @@ fun ChatScreen(
                             }
                         },
                         onPickPhoto = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            runCatching {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }.onFailure {
+                                runCatching {
+                                    legacyPhotoPickerLauncher.launch("image/*")
+                                }.onFailure {
+                                    viewModel.showMessage("Could not open photo gallery on this device.")
+                                }
+                            }
                         },
                         onTakePhoto = {
                             val granted = ContextCompat.checkSelfPermission(
@@ -951,15 +920,17 @@ fun ChatScreen(
                                 Manifest.permission.CAMERA
                             ) == PackageManager.PERMISSION_GRANTED
                             if (granted) {
-                                val uri = MediaCodecHelper.createCameraCaptureUri(context)
-                                pendingCameraUri = uri
-                                cameraLauncher.launch(uri)
+                                launchCamera()
                             } else {
                                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                             }
                         },
                         onPickFile = {
-                            filePickerLauncher.launch(arrayOf("*/*"))
+                            runCatching {
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            }.onFailure {
+                                viewModel.showMessage("No file picker app available on this device.")
+                            }
                         },
                         onCreatePoll = { showCreatePollDialog = true },
                         onMarkupPendingImage = { bmp -> markupBitmap = bmp },

@@ -28,11 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.data.attemptAutoSignIn
 import com.example.data.onGoogleSignInClicked
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
@@ -83,21 +76,7 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingSilent by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingSilent = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = { isCheckingSilent = false },
-            scope = scope
-        )
-    }
 
     Box(
         modifier = Modifier
@@ -226,46 +205,40 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(48.dp))
 
             Column(
-                modifier = Modifier.widthIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.widthIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 1.dp
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = strings.authTagline,
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
-                        FeatureHighlightRow(
-                            icon = Icons.Rounded.Forum,
-                            title = if (language == AppLanguage.SWAHILI) "Gumzo la papo kwa papo" else "Real-time tutor chat",
-                            description = if (language == AppLanguage.SWAHILI) "Uliza maswali, jibu ujumbe maalum na weka alama imetatuliwa." else "Ask questions, reply inline, and mark answers solved."
-                        )
-                        FeatureHighlightRow(
-                            icon = Icons.Rounded.PhotoCamera,
-                            title = if (language == AppLanguage.SWAHILI) "Piga picha na chora juu yake" else "Snap & mark up your work",
-                            description = if (language == AppLanguage.SWAHILI) "Zungushia swali gumu kabla ya kumtumia mwalimu." else "Circle or underline the exact problem before sending."
-                        )
-                        FeatureHighlightRow(
-                            icon = Icons.Rounded.Mic,
-                            title = if (language == AppLanguage.SWAHILI) "Maelezo ya sauti" else "Voice note explanations",
-                            description = if (language == AppLanguage.SWAHILI) "Rekodi maswali na sikiliza kwa kasi hadi 2x." else "Record spoken questions and listen at up to 2x."
-                        )
-                        FeatureHighlightRow(
-                            icon = Icons.Rounded.EditNote,
-                            title = if (language == AppLanguage.SWAHILI) "Hariri, futa, tafuta na hifadhi" else "Edit, delete, search & save",
-                            description = if (language == AppLanguage.SWAHILI) "Hifadhi dondoo bora kwa marudio ya mtihani." else "Bookmark helpful replies into your Saved Notes library."
+                        Text(
+                            text = if (language == AppLanguage.SWAHILI) {
+                                "Uliza maswali, tuma picha, sauti na nyaraka na walimu au wanafunzi wenzako."
+                            } else {
+                                "Chat directly with tutors and classmates. Send photos, voice notes, and study files."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -321,7 +294,7 @@ fun AuthScreen(
                         .height(56.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isLoading || isCheckingSilent) {
+                    if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -329,7 +302,7 @@ fun AuthScreen(
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = if (isCheckingSilent) "Checking account…" else "Signing in…",
+                            text = "Signing in…",
                             style = MaterialTheme.typography.titleSmall
                         )
                     } else {
@@ -363,59 +336,20 @@ fun AuthScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (language == AppLanguage.SWAHILI) "Salama na Google Sign-In · Kwa shule za Zanzibar" else "Secured with Google Sign-In · Built for Zanzibar schools",
+                        text = if (language == AppLanguage.SWAHILI) "Salama na Google Sign-In" else "Secured with Google Sign-In",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FeatureHighlightRow(
-    icon: ImageVector,
-    title: String,
-    description: String
-) {
-    Row(
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Surface(
-            modifier = Modifier.size(40.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

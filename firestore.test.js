@@ -800,3 +800,79 @@ test("Group admin tools (edit, co-admin, invite regen/revoke) and voluntary leav
   await assertSucceeds(tutorDb.collection("conversations").doc(GROUP_ID).delete());
 });
 
+test("First-time contact tap (getDoc before create) works for student-teacher and student-student chats", async () => {
+  const learnerDb = testEnv.authenticatedContext(LEARNER_UID).firestore();
+  const peerDb = testEnv.authenticatedContext(NEW_LEARNER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastDate(5000);
+
+  // Student -> Teacher DM: deterministic ID check with getDoc BEFORE doc exists must succeed
+  const dmTeacherId = [LEARNER_UID, TUTOR_UID].sort().join("_");
+  const dmTeacherRef = learnerDb.collection("conversations").doc(dmTeacherId);
+  const preSnap = await assertSucceeds(dmTeacherRef.get());
+  if (preSnap.exists) {
+    throw new Error("Expected DM doc not to exist yet");
+  }
+  await assertSucceeds(
+    dmTeacherRef.set({
+      participantUids: [LEARNER_UID, TUTOR_UID].sort(),
+      participantNames: { [LEARNER_UID]: "Amina", [TUTOR_UID]: "Mwalimu Juma" },
+      participantRoles: { [LEARNER_UID]: "learner", [TUTOR_UID]: "tutor" },
+      isGroup: false,
+      subjectTag: "Chemistry",
+      status: "open",
+      unreadCounts: { [LEARNER_UID]: 0, [TUTOR_UID]: 0 },
+      lastReadAt: { [LEARNER_UID]: ts },
+      lastMessageText: "",
+      lastMessageType: "text",
+      lastMessageSenderId: "",
+      lastMessageDeleted: false,
+      lastMessageAt: ts,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Outsider still cannot read an existing DM they are not part of
+  await assertFails(outsiderDb.collection("conversations").doc(dmTeacherId).get());
+
+  // Student -> Student DM: learner can initiate chat with another learner
+  const dmPeerId = [LEARNER_UID, NEW_LEARNER_UID].sort().join("_");
+  const dmPeerRef = learnerDb.collection("conversations").doc(dmPeerId);
+  await assertSucceeds(dmPeerRef.get());
+  await assertSucceeds(
+    dmPeerRef.set({
+      participantUids: [LEARNER_UID, NEW_LEARNER_UID].sort(),
+      participantNames: { [LEARNER_UID]: "Amina", [NEW_LEARNER_UID]: "Sara" },
+      participantRoles: { [LEARNER_UID]: "learner", [NEW_LEARNER_UID]: "learner" },
+      isGroup: false,
+      subjectTag: "General Q&A",
+      status: "open",
+      unreadCounts: { [LEARNER_UID]: 0, [NEW_LEARNER_UID]: 0 },
+      lastReadAt: { [LEARNER_UID]: ts },
+      lastMessageText: "",
+      lastMessageType: "text",
+      lastMessageSenderId: "",
+      lastMessageDeleted: false,
+      lastMessageAt: ts,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    peerDb.collection("conversations").doc(dmPeerId).collection("messages").doc("peer_msg_1").set({
+      conversationId: dmPeerId,
+      senderId: NEW_LEARNER_UID,
+      senderName: "Sara",
+      participantUids: [LEARNER_UID, NEW_LEARNER_UID].sort(),
+      messageType: "text",
+      text: "Tunaweza kujadili swali la 3?",
+      edited: false,
+      deleted: false,
+      createdAt: pastDate(2000),
+      updatedAt: pastDate(2000),
+    })
+  );
+});
+
+

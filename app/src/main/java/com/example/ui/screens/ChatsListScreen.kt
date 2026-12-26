@@ -36,18 +36,16 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -77,12 +75,18 @@ import com.example.ui.components.ConversationActionsSheet
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.LoadingStateView
-import com.example.ui.components.RoleBadge
-import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.i18n.LocalAppStrings
 import kotlinx.coroutines.delay
+
+private val CORE_CHAT_FILTERS = listOf(
+    ChatFilter.ALL,
+    ChatFilter.OPEN,
+    ChatFilter.SOLVED,
+    ChatFilter.GROUPS,
+    ChatFilter.ARCHIVED
+)
 
 @Composable
 fun ChatsListScreen(
@@ -144,45 +148,30 @@ fun ChatsListScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (myProfile != null) {
-                    RoleBadge(role = myProfile.parsedRole)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalIconButton(
+                        onClick = onCreateGroupClick,
+                        modifier = Modifier.testTag("new_group_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GroupAdd,
+                            contentDescription = strings.createGroup
+                        )
+                    }
+                    IconButton(
+                        onClick = onJoinGroupClick,
+                        modifier = Modifier.testTag("join_group_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCode2,
+                            contentDescription = strings.joinGroup,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            // Quick group creation / join row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onCreateGroupClick,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("new_group_button")
-                ) {
-                    Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.createGroup, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onJoinGroupClick,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("join_group_button")
-                ) {
-                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.joinGroup, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             // Search bar
             OutlinedTextField(
@@ -215,34 +204,25 @@ fun ChatsListScreen(
                     .testTag("chats_search_input")
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(ChatFilter.entries) { filter ->
+                items(CORE_CHAT_FILTERS) { filter ->
                     val isSelected = selectedFilter == filter
                     val label = when (filter) {
                         ChatFilter.ALL -> strings.filterAll
                         ChatFilter.OPEN -> strings.filterOpen
                         ChatFilter.SOLVED -> strings.filterSolved
                         ChatFilter.GROUPS -> strings.filterGroups
-                        ChatFilter.PHOTOS -> strings.filterPhotos
-                        ChatFilter.VOICE -> strings.filterVoice
-                        ChatFilter.FILES -> strings.filterFiles
-                        ChatFilter.POLLS -> strings.filterPolls
-                        ChatFilter.TEXT -> strings.filterText
                         ChatFilter.ARCHIVED -> strings.filterArchived
+                        else -> filter.label
                     }
                     FilterChip(
                         selected = isSelected,
                         onClick = { onFilterChanged(filter) },
                         label = { Text(label) },
-                        leadingIcon = if (filter == ChatFilter.ARCHIVED) {
-                            { Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else if (filter == ChatFilter.GROUPS) {
-                            { Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -621,75 +601,42 @@ private fun ConversationRowCard(
                     }
                 }
 
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(4.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                val metaParts = buildList {
                     if (conversation.isGroup) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "${conversation.participantUids.size} ${strings.membersTab}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
+                        add("${conversation.participantUids.size} ${strings.membersTab}")
                     } else {
-                        RoleBadge(role = otherRole)
+                        add(if (otherRole.key == "tutor") strings.roleTutor else strings.roleLearner)
                     }
                     if (conversation.subjectTag.isNotBlank()) {
-                        SubjectTagPill(subject = conversation.subjectTag)
+                        add(conversation.subjectTag)
                     }
-                    StatusPill(
-                        solved = isSolved,
-                        label = if (isSolved) strings.statusSolved else strings.statusOpen
+                    if (isSolved) {
+                        add(strings.statusSolved)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isSolved) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = strings.statusSolved,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(
-    solved: Boolean,
-    label: String
-) {
-    val bgColor = if (solved) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (solved) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = bgColor
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = if (solved) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(12.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor
-            )
         }
     }
 }

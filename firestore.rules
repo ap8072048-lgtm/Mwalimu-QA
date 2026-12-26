@@ -275,7 +275,7 @@ service cloud.firestore {
 
     // --- Safety Reports (Write & view own reports only) ---
     match /reports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(reportId) && (resource == null || existing().reporterId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.reporterId == request.auth.uid;
 
       allow create: if isSignedIn() &&
@@ -305,7 +305,7 @@ service cloud.firestore {
     match /conversations/{conversationId} {
       allow get: if isSignedIn() &&
         isValidId(conversationId) &&
-        request.auth.uid in existing().participantUids;
+        (resource == null || request.auth.uid in existing().participantUids);
 
       allow list: if isSignedIn() &&
         request.auth.uid in resource.data.participantUids;
@@ -401,7 +401,7 @@ service cloud.firestore {
         allow get: if isSignedIn() &&
           isValidId(conversationId) &&
           isValidId(messageId) &&
-          (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
+          (isParentConversationMember(conversationId) || (resource != null && request.auth.uid in existing().participantUids));
 
         allow list: if isSignedIn() &&
           (request.auth.uid in resource.data.participantUids || isParentConversationMember(conversationId));
@@ -510,7 +510,7 @@ service cloud.firestore {
             isValidId(conversationId) &&
             isValidId(messageId) &&
             isValidId(chunkId) &&
-            (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
+            (isParentConversationMember(conversationId) || (resource != null && request.auth.uid in existing().participantUids));
 
           allow list: if isSignedIn() &&
             isValidId(conversationId) &&

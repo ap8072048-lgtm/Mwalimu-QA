@@ -22,6 +22,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -186,7 +187,8 @@ class ChatRepository(
                         "uid" to uid,
                         "email" to privateEmail.trim().take(160),
                         "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    ),
+                    SetOptions.merge()
                 ).await()
             }
 
@@ -410,7 +412,7 @@ class ChatRepository(
             "messageId" to message.id,
             "otherUserName" to conversation.otherName(uid).take(80),
             "subjectTag" to conversation.subjectTag.take(40),
-            "senderName" to message.senderName.take(60),
+            "senderName" to message.senderName.trim().take(60).ifBlank { "User" },
             "messageType" to message.messageType,
             "text" to safeText,
             "imageData" to message.imageData,
@@ -545,33 +547,35 @@ class ChatRepository(
         var path = "conversations"
         return try {
             val uid = requireUserId()
-            check(uid == myProfile.uid) { "Signed-in account changed." }
-            require(otherProfile.uid.isNotBlank() && otherProfile.uid != uid) { "Invalid recipient." }
+            val myUid = myProfile.uid.ifBlank { uid }
+            check(uid == myUid) { "Signed-in account changed." }
+            val otherUid = otherProfile.uid.ifBlank { otherProfile.id }
+            require(otherUid.isNotBlank() && otherUid != uid) { "Invalid recipient." }
 
-            val convId = Conversation.deterministicId(uid, otherProfile.uid)
+            val convId = Conversation.deterministicId(uid, otherUid)
             val docRef = db.collection("conversations").document(convId)
             path = docRef.path
             val existing = docRef.get().await()
             val cleanSubject = subjectTag.trim().take(40)
 
             val namesMap = mapOf(
-                uid to myProfile.displayName.take(60),
-                otherProfile.uid to otherProfile.displayName.take(60)
+                uid to myProfile.displayName.trim().take(60).ifBlank { "User" },
+                otherUid to otherProfile.displayName.trim().take(60).ifBlank { "User" }
             )
             val rolesMap = mapOf(
                 uid to myProfile.parsedRole.key,
-                otherProfile.uid to otherProfile.parsedRole.key
+                otherUid to otherProfile.parsedRole.key
             )
 
             if (!existing.exists()) {
                 val payload = mapOf(
-                    "participantUids" to listOf(uid, otherProfile.uid).sorted(),
+                    "participantUids" to listOf(uid, otherUid).sorted(),
                     "participantNames" to namesMap,
                     "participantRoles" to rolesMap,
                     "isGroup" to false,
                     "subjectTag" to cleanSubject,
                     "status" to ConversationStatus.OPEN.key,
-                    "unreadCounts" to mapOf(uid to 0L, otherProfile.uid to 0L),
+                    "unreadCounts" to mapOf(uid to 0L, otherUid to 0L),
                     "lastReadAt" to mapOf(uid to FieldValue.serverTimestamp()),
                     "lastMessageText" to "",
                     "lastMessageType" to MessageType.TEXT.key,

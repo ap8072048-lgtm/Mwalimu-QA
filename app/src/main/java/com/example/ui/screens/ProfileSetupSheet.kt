@@ -1,13 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,12 +20,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
@@ -38,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +57,6 @@ import com.example.model.UserRole
 import com.example.model.ZANZIBAR_SUBJECTS
 import com.example.ui.i18n.LocalAppStrings
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSetupScreen(
     initialName: String,
@@ -91,7 +94,10 @@ fun ProfileSetupScreen(
         mutableStateOf(initialProfile?.officeHours ?: "")
     }
     var availableNow by remember(initialProfile) {
-        mutableStateOf(initialProfile?.availableNow ?: false)
+        mutableStateOf(initialProfile?.availableNow ?: true)
+    }
+    var showOptionalDetails by remember(isOnboarding) {
+        mutableStateOf(!isOnboarding)
     }
 
     Box(
@@ -110,7 +116,7 @@ fun ProfileSetupScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = if (isOnboarding) "Karibu! Set up your profile" else strings.editProfile,
                     style = MaterialTheme.typography.headlineLarge,
@@ -118,9 +124,9 @@ fun ProfileSetupScreen(
                 )
                 Text(
                     text = if (isOnboarding) {
-                        "Choose whether you are joining as a learner or tutor in Zanzibar so others can find and message you."
+                        "Pick your role and name to start chatting right away."
                     } else {
-                        "Update how tutors and learners see you in Mwalimu Q&A."
+                        "Update your profile details."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -169,85 +175,16 @@ fun ProfileSetupScreen(
                     .testTag("profile_name_input")
             )
 
-            OutlinedTextField(
-                value = school,
-                onValueChange = { if (it.length <= 80) school = it },
-                label = { Text("School / Institution in Zanzibar") },
-                placeholder = { Text("e.g. Lumumba Secondary, SUZA") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_school_input")
-            )
-
-            // Office hours & tutor availability
-            OutlinedTextField(
-                value = officeHours,
-                onValueChange = { if (it.length <= 60) officeHours = it },
-                label = {
-                    Text(
-                        if (selectedRole == UserRole.TUTOR) strings.officeHoursLabel
-                        else "${strings.officeHoursLabel} (optional)"
-                    )
-                },
-                placeholder = { Text("e.g. Mon–Fri, 4:00–8:00 PM") },
-                leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_office_hours_input")
-            )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (availableNow) strings.availableNow else strings.unavailableNow,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (selectedRole == UserRole.TUTOR) {
-                                "Let learners know you are ready to answer questions"
-                            } else {
-                                "Show classmates you are studying right now"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = availableNow,
-                        onCheckedChange = { availableNow = it },
-                        modifier = Modifier.testTag("profile_availability_switch")
-                    )
-                }
-            }
-
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (selectedRole == UserRole.TUTOR) "Main subject you teach" else "Main subject you need help with",
+                    text = if (selectedRole == UserRole.TUTOR) "Main subject you teach" else "Main subject",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ZANZIBAR_SUBJECTS.forEach { item ->
+                    items(ZANZIBAR_SUBJECTS) { item ->
                         FilterChip(
                             selected = subject.equals(item, ignoreCase = true),
                             onClick = { subject = item },
@@ -257,24 +194,105 @@ fun ProfileSetupScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = bio,
-                onValueChange = { if (it.length <= 200) bio = it },
-                label = { Text("Short bio (optional)") },
-                placeholder = {
-                    Text(
-                        if (selectedRole == UserRole.TUTOR) "e.g. Form 4 & A-Level Maths tutor"
-                        else "e.g. Form 4 learner preparing for exams"
+            if (isOnboarding) {
+                TextButton(
+                    onClick = { showOptionalDetails = !showOptionalDetails },
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Text(if (showOptionalDetails) "Hide optional details" else "Add school or bio (optional)")
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showOptionalDetails) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
-                },
-                minLines = 2,
-                maxLines = 4,
-                supportingText = { Text("${bio.length}/200") },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_bio_input")
-            )
+                }
+            }
+
+            AnimatedVisibility(visible = showOptionalDetails) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlinedTextField(
+                        value = school,
+                        onValueChange = { if (it.length <= 80) school = it },
+                        label = { Text("School (optional)") },
+                        placeholder = { Text("e.g. Lumumba Secondary, SUZA") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_school_input")
+                    )
+
+                    OutlinedTextField(
+                        value = officeHours,
+                        onValueChange = { if (it.length <= 60) officeHours = it },
+                        label = { Text("${strings.officeHoursLabel} (optional)") },
+                        placeholder = { Text("e.g. Mon–Fri, 4:00–8:00 PM") },
+                        leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_office_hours_input")
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (availableNow) strings.availableNow else strings.unavailableNow,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (selectedRole == UserRole.TUTOR) {
+                                        "Show learners you are ready to help"
+                                    } else {
+                                        "Show others you are active"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = availableNow,
+                                onCheckedChange = { availableNow = it },
+                                modifier = Modifier.testTag("profile_availability_switch")
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = bio,
+                        onValueChange = { if (it.length <= 200) bio = it },
+                        label = { Text("Short bio (optional)") },
+                        placeholder = {
+                            Text(
+                                if (selectedRole == UserRole.TUTOR) "e.g. Form 4 & A-Level Maths tutor"
+                                else "e.g. Form 4 student"
+                            )
+                        },
+                        minLines = 2,
+                        maxLines = 4,
+                        supportingText = { Text("${bio.length}/200") },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_bio_input")
+                    )
+                }
+            }
 
             Spacer(Modifier.height(4.dp))
 

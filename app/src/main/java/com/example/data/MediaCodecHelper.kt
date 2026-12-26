@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.PlaybackParams
@@ -11,6 +12,7 @@ import android.os.Build
 import android.util.Base64
 import android.util.Log
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -54,24 +56,78 @@ object MediaCodecHelper {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    private const val MAX_SOURCE_IMAGE_BYTES = 25 * 1024 * 1024L // 25 MB temp copy cap
+
     suspend fun encodeImageFromUri(context: Context, uri: Uri): Result<EncodedImage> =
         withContext(Dispatchers.IO) {
+            val tempFile = File(
+                context.cacheDir,
+                "img_tmp_${System.currentTimeMillis()}_${uri.hashCode()}.bin"
+            )
             try {
                 val resolver = context.contentResolver
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, bounds)
-                } ?: return@withContext Result.failure(IllegalStateException("Could not open selected image."))
+                val inputStream = resolver.openInputStream(uri)
+                    ?: return@withContext Result.failure(
+                        IllegalStateException("Could not open selected image.")
+                    )
 
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                    return@withContext Result.failure(IllegalStateException("Unsupported image format."))
+                var totalCopied = 0L
+                inputStream.use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            totalCopied += read
+                            if (totalCopied > MAX_SOURCE_IMAGE_BYTES) {
+                                return@withContext Result.failure(
+                                    IllegalStateException("Selected image file is too large.")
+                                )
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
                 }
 
-                val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_IMAGE_DIM)
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val decoded = resolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOpts)
-                } ?: return@withContext Result.failure(IllegalStateException("Could not decode selected image."))
+                if (totalCopied <= 0L || !tempFile.exists() || tempFile.length() <= 0L) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Selected image file is empty.")
+                    )
+                }
+
+                val decoded: Bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    try {
+                        val source = ImageDecoder.createSource(tempFile)
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val w = info.size.width
+                            val h = info.size.height
+                            if (w > 0 && h > 0) {
+                                val largest = max(w, h)
+                                if (largest > MAX_IMAGE_DIM) {
+                                    val ratio = MAX_IMAGE_DIM.toFloat() / largest.toFloat()
+                                    decoder.setTargetSize(
+                                        (w * ratio).roundToInt().coerceAtLeast(1),
+                                        (h * ratio).roundToInt().coerceAtLeast(1)
+                                    )
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        if (t is OutOfMemoryError) throw t
+                        Log.w(TAG, "ImageDecoder failed, falling back to BitmapFactory: ${t.message}")
+                        decodeBitmapViaFile(tempFile)
+                            ?: return@withContext Result.failure(
+                                IllegalStateException("Unsupported or corrupted image format.")
+                            )
+                    }
+                } else {
+                    decodeBitmapViaFile(tempFile)
+                        ?: return@withContext Result.failure(
+                            IllegalStateException("Unsupported or corrupted image format.")
+                        )
+                }
 
                 var working = scaleDownIfNeeded(decoded, MAX_IMAGE_DIM)
                 if (working !== decoded) {
@@ -113,11 +169,24 @@ object MediaCodecHelper {
                 } else {
                     Result.success(result)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to encode image", e)
                 Result.failure(e)
+            } finally {
+                runCatching { tempFile.delete() }
             }
         }
+
+    private fun decodeBitmapViaFile(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_IMAGE_DIM)
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+    }
 
     suspend fun encodeBitmap(source: Bitmap): Result<EncodedImage> =
         withContext(Dispatchers.IO) {
