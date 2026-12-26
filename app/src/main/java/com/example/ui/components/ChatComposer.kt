@@ -28,15 +28,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -47,14 +56,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +77,8 @@ import com.example.data.MediaCodecHelper
 import com.example.model.ChatMessage
 import com.example.model.MessageType
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.theme.LocalChatFontScale
+import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.viewmodel.RecordingUi
 
 @Composable
@@ -78,17 +93,26 @@ fun ChatComposerBar(
     onTextChanged: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onTakePhoto: () -> Unit,
+    onPickFile: () -> Unit = {},
+    onCreatePoll: () -> Unit = {},
     onMarkupPendingImage: (Bitmap) -> Unit,
     onClearPendingImage: () -> Unit,
     onCancelEditing: () -> Unit,
     onCancelReplying: () -> Unit,
     onSend: () -> Unit,
     onStartRecording: () -> Unit,
+    onTogglePauseRecording: () -> Unit,
+    onToggleLockRecording: () -> Unit,
     onCancelRecording: () -> Unit,
     onSendRecording: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val fontScale = LocalChatFontScale.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val haptics = LocalHapticFeedback.current
+    var showAttachMenu by remember { mutableStateOf(false) }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -126,6 +150,8 @@ fun ChatComposerBar(
                                 text = when {
                                     msg.text.isNotBlank() -> msg.text
                                     msg.parsedType == MessageType.IMAGE -> strings.filterPhotos
+                                    msg.parsedType == MessageType.FILE -> msg.fileName ?: strings.filterFiles
+                                    msg.parsedType == MessageType.POLL -> strings.filterPolls
                                     else -> strings.filterVoice
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -172,7 +198,10 @@ fun ChatComposerBar(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Text(
-                                text = msg.text.ifBlank { "Photo caption" },
+                                text = msg.text.ifBlank {
+                                    if (msg.parsedType == MessageType.FILE) msg.fileName ?: "Document caption"
+                                    else "Photo caption"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                                 maxLines = 1,
@@ -193,7 +222,7 @@ fun ChatComposerBar(
                 }
             }
 
-            // Attached photo preview strip with Mark Up annotation button
+            // Attached photo preview strip with Mark Up button
             AnimatedVisibility(visible = pendingImage != null || isPreparingMedia) {
                 Row(
                     modifier = Modifier
@@ -203,13 +232,10 @@ fun ChatComposerBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isPreparingMedia) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 2.5.dp
-                        )
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "Preparing photo…",
+                            text = "Preparing attachment…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -225,9 +251,7 @@ fun ChatComposerBar(
                                 bitmap = previewBitmap.asImageBitmap(),
                                 contentDescription = strings.photoAttached,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
                             )
                         }
                         Spacer(Modifier.width(10.dp))
@@ -273,8 +297,19 @@ fun ChatComposerBar(
             if (recording.isRecording) {
                 VoiceRecordingRow(
                     recording = recording,
+                    onTogglePause = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePauseRecording()
+                    },
+                    onToggleLock = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleLockRecording()
+                    },
                     onCancel = onCancelRecording,
-                    onSend = onSendRecording
+                    onSend = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSendRecording()
+                    }
                 )
             } else {
                 Row(
@@ -285,6 +320,48 @@ fun ChatComposerBar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (editingMessage == null) {
+                        Box {
+                            IconButton(
+                                onClick = { showAttachMenu = true },
+                                enabled = !isPreparingMedia && !isSending,
+                                modifier = Modifier.testTag("attach_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Attach",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showAttachMenu,
+                                onDismissRequest = { showAttachMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.cameraCapture) },
+                                    leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
+                                    onClick = { showAttachMenu = false; onTakePhoto() },
+                                    modifier = Modifier.testTag("menu_take_photo")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.pickGallery) },
+                                    leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null) },
+                                    onClick = { showAttachMenu = false; onPickPhoto() },
+                                    modifier = Modifier.testTag("menu_pick_photo")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.attachFile) },
+                                    leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                                    onClick = { showAttachMenu = false; onPickFile() },
+                                    modifier = Modifier.testTag("menu_attach_file")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.createPoll) },
+                                    leadingIcon = { Icon(Icons.Rounded.Poll, contentDescription = null) },
+                                    onClick = { showAttachMenu = false; onCreatePoll() },
+                                    modifier = Modifier.testTag("menu_create_poll")
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onTakePhoto,
                             enabled = !isPreparingMedia && !isSending,
@@ -293,17 +370,6 @@ fun ChatComposerBar(
                             Icon(
                                 imageVector = Icons.Rounded.PhotoCamera,
                                 contentDescription = strings.cameraCapture,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(
-                            onClick = onPickPhoto,
-                            enabled = !isPreparingMedia && !isSending,
-                            modifier = Modifier.testTag("attach_photo_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
-                                contentDescription = strings.pickGallery,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -327,7 +393,9 @@ fun ChatComposerBar(
                                         editingMessage != null -> strings.editingMessage
                                         else -> strings.messageHint
                                     },
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -337,32 +405,33 @@ fun ChatComposerBar(
                                 value = text,
                                 onValueChange = { if (it.length <= 2000) onTextChanged(it) },
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 maxLines = 5,
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("chat_message_input")
+                                modifier = Modifier.fillMaxWidth().testTag("chat_message_input")
                             )
                         }
                     }
 
                     Spacer(Modifier.width(4.dp))
 
-                    val canSend = text.isNotBlank() || pendingImage != null ||
-                        (editingMessage != null && editingMessage.parsedType.key == "image")
+                    val canEditEmptyCaption = editingMessage?.parsedType == MessageType.IMAGE ||
+                        editingMessage?.parsedType == MessageType.FILE
+                    val canSend = text.isNotBlank() || pendingImage != null || canEditEmptyCaption
                     if (canSend || editingMessage != null) {
                         FilledIconButton(
-                            onClick = onSend,
-                            enabled = !isSending && (text.isNotBlank() || pendingImage != null || editingMessage?.parsedType?.key == "image"),
+                            onClick = {
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSend()
+                            },
+                            enabled = !isSending && canSend,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = if (editingMessage != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("send_message_button")
+                            modifier = Modifier.size(48.dp).testTag("send_message_button")
                         ) {
                             if (isSending) {
                                 CircularProgressIndicator(
@@ -379,20 +448,18 @@ fun ChatComposerBar(
                         }
                     } else {
                         FilledIconButton(
-                            onClick = onStartRecording,
+                            onClick = {
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStartRecording()
+                            },
                             enabled = !isSending && !isPreparingMedia,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             ),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("record_voice_button")
+                            modifier = Modifier.size(48.dp).testTag("record_voice_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = strings.recordingVoice
-                            )
+                            Icon(imageVector = Icons.Rounded.Mic, contentDescription = strings.recordingVoice)
                         }
                     }
                 }
@@ -404,9 +471,12 @@ fun ChatComposerBar(
 @Composable
 private fun VoiceRecordingRow(
     recording: RecordingUi,
+    onTogglePause: () -> Unit,
+    onToggleLock: () -> Unit,
     onCancel: () -> Unit,
     onSend: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val pulseTransition = rememberInfiniteTransition(label = "rec_pulse")
     val dotAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
@@ -422,9 +492,9 @@ private fun VoiceRecordingRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         IconButton(
             onClick = onCancel,
@@ -432,7 +502,7 @@ private fun VoiceRecordingRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Cancel recording",
+                contentDescription = strings.cancel,
                 tint = MaterialTheme.colorScheme.error
             )
         }
@@ -440,21 +510,31 @@ private fun VoiceRecordingRow(
         Box(
             modifier = Modifier
                 .size(10.dp)
-                .alpha(dotAlpha)
+                .alpha(if (recording.isPaused) 1f else dotAlpha)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error)
+                .background(if (recording.isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
         )
 
-        Text(
-            text = com.example.data.formatDuration(recording.elapsedSec),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Column(horizontalAlignment = Alignment.Start) {
+            Text(
+                text = com.example.data.formatDuration(recording.elapsedSec),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (recording.isPaused) {
+                Text(
+                    text = strings.recordingPaused,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
 
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(28.dp),
+                .height(26.dp)
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -463,11 +543,36 @@ private fun VoiceRecordingRow(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height((4 + amp * 0.22f).dp)
+                        .height((4 + amp * 0.2f).dp)
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.78f))
+                        .background(
+                            if (recording.isPaused) MaterialTheme.colorScheme.outline
+                            else MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                        )
                 )
             }
+        }
+
+        IconButton(
+            onClick = onTogglePause,
+            modifier = Modifier.testTag("pause_resume_recording_button")
+        ) {
+            Icon(
+                imageVector = if (recording.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                contentDescription = if (recording.isPaused) strings.resumeRec else strings.pauseRec,
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        IconButton(
+            onClick = onToggleLock,
+            modifier = Modifier.testTag("lock_recording_button")
+        ) {
+            Icon(
+                imageVector = if (recording.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                contentDescription = strings.lockRec,
+                tint = if (recording.isLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         FilledIconButton(
@@ -476,14 +581,9 @@ private fun VoiceRecordingRow(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ),
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("send_recording_button")
+            modifier = Modifier.size(48.dp).testTag("send_recording_button")
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = "Send voice message"
-            )
+            Icon(imageVector = Icons.AutoMirrored.Rounded.Send, contentDescription = "Send voice message")
         }
     }
 }

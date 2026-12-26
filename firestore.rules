@@ -33,11 +33,21 @@ service cloud.firestore {
     }
 
     function isValidMessageType(t) {
-      return t is string && t in ['text', 'image', 'voice'];
+      return t is string && t in ['text', 'image', 'voice', 'file', 'poll'];
     }
 
     function isValidConversationStatus(s) {
       return s is string && s in ['open', 'solved'];
+    }
+
+    function isParentConversationMember(conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+    }
+
+    function isGroupAdmin(conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('adminUids', []);
     }
 
     // --- Validation Blueprints ---
@@ -50,6 +60,7 @@ service cloud.firestore {
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 200)) &&
         (!('officeHours' in data) || (data.officeHours is string && data.officeHours.size() <= 80)) &&
         (!('availableNow' in data) || data.availableNow is bool) &&
+        (!('lastSeenAt' in data) || isValidTimestamp(data.lastSeenAt)) &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -58,6 +69,7 @@ service cloud.firestore {
     function isValidPrivateUserInfo(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('fcmTokens' in data) || (data.fcmTokens is list && data.fcmTokens.size() <= 10)) &&
         isValidTimestamp(data.updatedAt);
     }
 
@@ -65,7 +77,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == request.auth.uid &&
         data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
         data.messageId is string && data.messageId.size() >= 1 && data.messageId.size() <= 128 &&
-        (!('otherUserName' in data) || (data.otherUserName is string && data.otherUserName.size() <= 60)) &&
+        (!('otherUserName' in data) || (data.otherUserName is string && data.otherUserName.size() <= 80)) &&
         (!('subjectTag' in data) || (data.subjectTag is string && data.subjectTag.size() <= 40)) &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
         isValidMessageType(data.messageType) &&
@@ -96,21 +108,37 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
+    function isValidGroupInvite(data) {
+      return data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+        data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80 &&
+        (!('subjectTag' in data) || (data.subjectTag is string && data.subjectTag.size() <= 40)) &&
+        data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt);
+    }
+
     function isValidConversation(data) {
       return data.participantUids is list &&
-        data.participantUids.size() == 2 &&
-        data.participantUids[0] is string && data.participantUids[0].size() >= 1 && data.participantUids[0].size() <= 128 &&
-        data.participantUids[1] is string && data.participantUids[1].size() >= 1 && data.participantUids[1].size() <= 128 &&
-        data.participantUids[0] != data.participantUids[1] &&
-        data.participantNames is map && data.participantNames.size() == 2 &&
-        data.participantRoles is map && data.participantRoles.size() == 2 &&
+        data.participantUids.size() >= 1 &&
+        data.participantUids.size() <= 50 &&
+        data.participantNames is map && data.participantNames.size() >= 1 && data.participantNames.size() <= 50 &&
+        data.participantRoles is map && data.participantRoles.size() >= 1 && data.participantRoles.size() <= 50 &&
+        (!('isGroup' in data) || data.isGroup is bool) &&
+        (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80)) &&
+        (!('groupDescription' in data) || (data.groupDescription is string && data.groupDescription.size() <= 200)) &&
+        (!('adminUids' in data) || (data.adminUids is list && data.adminUids.size() <= 20)) &&
+        (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 16)) &&
         (!('subjectTag' in data) || (data.subjectTag is string && data.subjectTag.size() <= 40)) &&
         (!('status' in data) || isValidConversationStatus(data.status)) &&
         (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
         (!('pinnedMessageText' in data) || (data.pinnedMessageText is string && data.pinnedMessageText.size() <= 200)) &&
         (!('pinnedMessageSender' in data) || (data.pinnedMessageSender is string && data.pinnedMessageSender.size() <= 60)) &&
-        (!('unreadCounts' in data) || (data.unreadCounts is map && data.unreadCounts.size() <= 2)) &&
-        (!('lastReadAt' in data) || (data.lastReadAt is map && data.lastReadAt.size() <= 2)) &&
+        (!('unreadCounts' in data) || (data.unreadCounts is map && data.unreadCounts.size() <= 50)) &&
+        (!('lastReadAt' in data) || (data.lastReadAt is map && data.lastReadAt.size() <= 50)) &&
+        (!('typing' in data) || (data.typing is map && data.typing.size() <= 50)) &&
+        (!('pinnedBy' in data) || (data.pinnedBy is map && data.pinnedBy.size() <= 50)) &&
+        (!('mutedBy' in data) || (data.mutedBy is map && data.mutedBy.size() <= 50)) &&
+        (!('archivedBy' in data) || (data.archivedBy is map && data.archivedBy.size() <= 50)) &&
+        (!('clearedAt' in data) || (data.clearedAt is map && data.clearedAt.size() <= 50)) &&
         data.lastMessageText is string && data.lastMessageText.size() <= 200 &&
         isValidMessageType(data.lastMessageType) &&
         data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
@@ -125,10 +153,8 @@ service cloud.firestore {
         data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
         data.participantUids is list &&
-        data.participantUids.size() == 2 &&
-        data.participantUids[0] is string &&
-        data.participantUids[1] is string &&
-        data.participantUids[0] != data.participantUids[1] &&
+        data.participantUids.size() >= 2 &&
+        data.participantUids.size() <= 50 &&
         isValidMessageType(data.messageType) &&
         data.text is string && data.text.size() <= 2000 &&
         (!('imageData' in data) || (data.imageData is string && data.imageData.size() >= 1 && data.imageData.size() <= 450000)) &&
@@ -137,11 +163,21 @@ service cloud.firestore {
         (!('audioData' in data) || (data.audioData is string && data.audioData.size() >= 1 && data.audioData.size() <= 450000)) &&
         (!('audioDurationSec' in data) || (data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 120)) &&
         (!('waveform' in data) || (data.waveform is list && data.waveform.size() <= 40 && (data.waveform.size() == 0 || data.waveform[0] is int))) &&
+        (!('fileData' in data) || (data.fileData is string && data.fileData.size() >= 1 && data.fileData.size() <= 450000)) &&
+        (!('fileChunkCount' in data) || (data.fileChunkCount is int && data.fileChunkCount >= 1 && data.fileChunkCount <= 25)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140)) &&
+        (!('fileMimeType' in data) || (data.fileMimeType is string && data.fileMimeType.size() <= 120)) &&
+        (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 5242880)) &&
+        (!('pollOptions' in data) || (data.pollOptions is list && data.pollOptions.size() <= 6)) &&
+        (!('pollVotes' in data) || (data.pollVotes is map && data.pollVotes.size() <= 50)) &&
+        (!('pollCorrectIndex' in data) || (data.pollCorrectIndex is int && data.pollCorrectIndex >= -1 && data.pollCorrectIndex <= 5)) &&
+        (!('pollExplanation' in data) || (data.pollExplanation is string && data.pollExplanation.size() <= 300)) &&
         (!('replyToMessageId' in data) || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
         (!('replyToSenderName' in data) || (data.replyToSenderName is string && data.replyToSenderName.size() <= 60)) &&
         (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 200)) &&
         (!('replyToType' in data) || isValidMessageType(data.replyToType)) &&
-        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 2)) &&
+        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
+        (!('forwarded' in data) || data.forwarded is bool) &&
         data.edited is bool &&
         data.deleted is bool &&
         isValidTimestamp(data.createdAt) &&
@@ -158,7 +194,10 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().uid == request.auth.uid &&
         incoming().keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['uid', 'displayName', 'role', 'subject', 'school', 'bio', 'officeHours', 'availableNow', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'uid', 'displayName', 'role', 'subject', 'school', 'bio',
+          'officeHours', 'availableNow', 'lastSeenAt', 'photoUrl', 'createdAt', 'updatedAt'
+        ]) &&
         isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -167,7 +206,10 @@ service cloud.firestore {
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'subject', 'school', 'bio', 'officeHours', 'availableNow', 'photoUrl', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'subject', 'school', 'bio',
+          'officeHours', 'availableNow', 'lastSeenAt', 'photoUrl', 'updatedAt'
+        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
@@ -181,7 +223,7 @@ service cloud.firestore {
           request.auth.uid == userId &&
           incoming().uid == request.auth.uid &&
           incoming().keys().hasAll(['uid', 'updatedAt']) &&
-          incoming().keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'email', 'fcmTokens', 'updatedAt']) &&
           isValidPrivateUserInfo(incoming());
 
         allow update: if isSignedIn() &&
@@ -190,7 +232,7 @@ service cloud.firestore {
           request.auth.uid == userId &&
           isValidPrivateUserInfo(incoming()) &&
           incoming().uid == existing().uid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fcmTokens', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
       }
@@ -243,7 +285,23 @@ service cloud.firestore {
         isValidSafetyReport(incoming());
     }
 
-    // --- 1-on-1 Tutor-Learner Conversations ---
+    // --- Group Invite Code Lookup (get by exact code only; no list scraping) ---
+    match /groupInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+
+      allow create: if isSignedIn() &&
+        isValidId(inviteCode) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().keys().hasAll(['conversationId', 'groupName', 'adminUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['conversationId', 'groupName', 'subjectTag', 'adminUid', 'createdAt']) &&
+        isValidGroupInvite(incoming());
+
+      allow update, delete: if isSignedIn() &&
+        isValidId(inviteCode) &&
+        (existing().adminUid == request.auth.uid || isGroupAdmin(existing().conversationId));
+    }
+
+    // --- 1-on-1 & Study Group Conversations ---
     match /conversations/{conversationId} {
       allow get: if isSignedIn() &&
         isValidId(conversationId) &&
@@ -260,42 +318,93 @@ service cloud.firestore {
           'lastMessageDeleted', 'lastMessageAt', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'participantUids', 'participantNames', 'participantRoles', 'subjectTag',
-          'status', 'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
-          'unreadCounts', 'lastReadAt',
+          'participantUids', 'participantNames', 'participantRoles',
+          'isGroup', 'groupName', 'groupDescription', 'adminUids', 'inviteCode',
+          'subjectTag', 'status', 'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
+          'unreadCounts', 'lastReadAt', 'typing', 'pinnedBy', 'mutedBy', 'archivedBy', 'clearedAt',
           'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
           'lastMessageDeleted', 'lastMessageAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidConversation(incoming()) &&
+        incoming().participantUids.size() >= 2 &&
         request.auth.uid in incoming().participantUids;
 
       allow update: if isSignedIn() &&
         isValidId(conversationId) &&
         isValidConversation(incoming()) &&
-        request.auth.uid in existing().participantUids &&
-        incoming().participantUids == existing().participantUids &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'participantNames', 'participantRoles', 'subjectTag',
-          'status', 'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
-          'unreadCounts', 'lastReadAt',
-          'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
-          'lastMessageDeleted', 'lastMessageAt', 'updatedAt'
-        ]);
+        (
+          // Branch 1: Existing member updates conversation metadata, state, typing, pin/mute/archive/clear, read receipts
+          (
+            request.auth.uid in existing().participantUids &&
+            incoming().participantUids == existing().participantUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantNames', 'participantRoles', 'subjectTag',
+              'groupName', 'groupDescription',
+              'status', 'pinnedMessageId', 'pinnedMessageText', 'pinnedMessageSender',
+              'unreadCounts', 'lastReadAt', 'typing', 'pinnedBy', 'mutedBy', 'archivedBy', 'clearedAt',
+              'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
+              'lastMessageDeleted', 'lastMessageAt', 'updatedAt'
+            ])
+          ) ||
+          // Branch 2: Group admin manages membership, admins, metadata, and invite code
+          (
+            existing().get('isGroup', false) == true &&
+            request.auth.uid in existing().get('adminUids', []) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantUids', 'participantNames', 'participantRoles', 'adminUids',
+              'groupName', 'groupDescription', 'inviteCode', 'unreadCounts', 'updatedAt'
+            ])
+          ) ||
+          // Branch 3: New learner joins a group chat that has an invite code
+          (
+            existing().get('isGroup', false) == true &&
+            ('inviteCode' in existing()) &&
+            existing().inviteCode.size() >= 4 &&
+            !(request.auth.uid in existing().participantUids) &&
+            request.auth.uid in incoming().participantUids &&
+            incoming().participantUids.hasAll(existing().participantUids) &&
+            incoming().participantUids.size() == existing().participantUids.size() + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantUids', 'participantNames', 'participantRoles',
+              'unreadCounts', 'lastReadAt', 'updatedAt'
+            ])
+          ) ||
+          // Branch 4: Existing group member voluntarily leaves the group
+          (
+            existing().get('isGroup', false) == true &&
+            request.auth.uid in existing().participantUids &&
+            !(request.auth.uid in incoming().participantUids) &&
+            existing().participantUids.hasAll(incoming().participantUids) &&
+            incoming().participantUids.size() == existing().participantUids.size() - 1 &&
+            incoming().participantUids.size() >= 1 &&
+            (!incoming().diff(existing()).affectedKeys().hasAny(['adminUids']) ||
+              incoming().get('adminUids', []).size() >= 1) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantUids', 'participantNames', 'participantRoles',
+              'adminUids', 'unreadCounts', 'lastReadAt', 'typing', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if isSignedIn() &&
         isValidId(conversationId) &&
-        request.auth.uid in existing().participantUids;
+        request.auth.uid in existing().participantUids &&
+        (
+          existing().get('isGroup', false) == false ||
+          request.auth.uid in existing().get('adminUids', []) ||
+          existing().participantUids.size() == 1
+        );
 
-      // --- Messages Subcollection (denormalized participantUids avoids O(n) get() on list) ---
+      // --- Messages Subcollection ---
       match /messages/{messageId} {
         allow get: if isSignedIn() &&
           isValidId(conversationId) &&
           isValidId(messageId) &&
-          request.auth.uid in existing().participantUids;
+          (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
 
         allow list: if isSignedIn() &&
-          request.auth.uid in resource.data.participantUids;
+          (request.auth.uid in resource.data.participantUids || isParentConversationMember(conversationId));
 
         allow create: if isSignedIn() &&
           isValidId(conversationId) &&
@@ -308,8 +417,10 @@ service cloud.firestore {
             'conversationId', 'senderId', 'senderName', 'participantUids',
             'messageType', 'text', 'imageData', 'imageWidth', 'imageHeight',
             'audioData', 'audioDurationSec', 'waveform',
+            'fileData', 'fileChunkCount', 'fileName', 'fileMimeType', 'fileSizeBytes',
+            'pollOptions', 'pollVotes', 'pollCorrectIndex', 'pollExplanation',
             'replyToMessageId', 'replyToSenderName', 'replyToPreview', 'replyToType',
-            'reactions', 'edited', 'deleted', 'createdAt', 'updatedAt'
+            'reactions', 'forwarded', 'edited', 'deleted', 'createdAt', 'updatedAt'
           ]) &&
           isValidMessage(incoming()) &&
           incoming().conversationId == conversationId &&
@@ -320,22 +431,26 @@ service cloud.firestore {
           (
             (incoming().messageType == 'text' && incoming().text.size() >= 1) ||
             (incoming().messageType == 'image' && ('imageData' in incoming())) ||
-            (incoming().messageType == 'voice' && ('audioData' in incoming()))
+            (incoming().messageType == 'voice' && ('audioData' in incoming())) ||
+            (incoming().messageType == 'file' && ('fileName' in incoming()) && (
+              ('fileData' in incoming()) ||
+              (('fileChunkCount' in incoming()) && incoming().fileChunkCount >= 1 && incoming().fileChunkCount <= 25)
+            )) ||
+            (incoming().messageType == 'poll' && incoming().text.size() >= 1 && ('pollOptions' in incoming()) && incoming().pollOptions.size() >= 2)
           ) &&
-          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids &&
+          isParentConversationMember(conversationId) &&
           incoming().participantUids == get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
 
         allow update: if isSignedIn() &&
           isValidId(conversationId) &&
           isValidId(messageId) &&
-          isValidMessage(incoming()) &&
-          request.auth.uid in existing().participantUids &&
+          (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId)) &&
           incoming().conversationId == existing().conversationId &&
           incoming().senderId == existing().senderId &&
           incoming().participantUids == existing().participantUids &&
           incoming().messageType == existing().messageType &&
           incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
           (
             // Action 1: Sender edits text or caption on a non-deleted message
             (
@@ -343,30 +458,43 @@ service cloud.firestore {
               existing().deleted == false &&
               incoming().deleted == false &&
               incoming().edited == true &&
+              incoming().text is string && incoming().text.size() <= 2000 &&
               (incoming().messageType != 'text' || incoming().text.size() >= 1) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'updatedAt'])
             ) ||
-            // Action 2: Sender soft-deletes for everyone (wipes text, media, and reactions)
+            // Action 2: Sender soft-deletes for everyone (wipes text, media, files, polls, and reactions)
             (
               existing().senderId == request.auth.uid &&
               incoming().deleted == true &&
               incoming().text == '' &&
               !('imageData' in incoming()) &&
               !('audioData' in incoming()) &&
+              !('fileData' in incoming()) &&
+              !('fileChunkCount' in incoming()) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'text', 'deleted', 'edited', 'reactions',
                 'imageData', 'imageWidth', 'imageHeight',
                 'audioData', 'audioDurationSec', 'waveform',
+                'fileData', 'fileChunkCount', 'fileName', 'fileMimeType', 'fileSizeBytes',
+                'pollOptions', 'pollVotes', 'pollCorrectIndex', 'pollExplanation',
                 'replyToMessageId', 'replyToSenderName', 'replyToPreview', 'replyToType',
                 'updatedAt'
               ])
             ) ||
-            // Action 3: Either participant toggles their own emoji reaction on a non-deleted message
+            // Action 3: Any conversation member toggles their own emoji reaction on a non-deleted message
             (
               existing().deleted == false &&
               incoming().deleted == false &&
               incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) &&
-              (!('reactions' in incoming()) || incoming().reactions.size() <= 2)
+              (!('reactions' in incoming()) || (incoming().reactions is map && incoming().reactions.size() <= 50))
+            ) ||
+            // Action 4: Any conversation member votes on a non-deleted poll/quiz message
+            (
+              existing().messageType == 'poll' &&
+              existing().deleted == false &&
+              incoming().deleted == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['pollVotes', 'updatedAt']) &&
+              (!('pollVotes' in incoming()) || (incoming().pollVotes is map && incoming().pollVotes.size() <= 50))
             )
           );
 
@@ -374,7 +502,41 @@ service cloud.firestore {
           isValidId(conversationId) &&
           isValidId(messageId) &&
           existing().senderId == request.auth.uid &&
-          request.auth.uid in existing().participantUids;
+          (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
+
+        // --- Chunked File Attachment Payloads (up to 5 MB across any format) ---
+        match /fileChunks/{chunkId} {
+          allow get: if isSignedIn() &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            isValidId(chunkId) &&
+            (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
+
+          allow list: if isSignedIn() &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            (request.auth.uid in resource.data.participantUids || isParentConversationMember(conversationId));
+
+          allow create: if isSignedIn() &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            isValidId(chunkId) &&
+            incoming().keys().hasAll(['chunkIndex', 'data', 'senderId', 'participantUids']) &&
+            incoming().keys().hasOnly(['chunkIndex', 'data', 'senderId', 'participantUids']) &&
+            incoming().chunkIndex is int && incoming().chunkIndex >= 0 && incoming().chunkIndex <= 24 &&
+            incoming().data is string && incoming().data.size() >= 1 && incoming().data.size() <= 450000 &&
+            incoming().senderId == request.auth.uid &&
+            incoming().participantUids is list && incoming().participantUids.size() >= 2 && incoming().participantUids.size() <= 50 &&
+            request.auth.uid in incoming().participantUids &&
+            isParentConversationMember(conversationId);
+
+          allow delete: if isSignedIn() &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            isValidId(chunkId) &&
+            existing().senderId == request.auth.uid &&
+            (request.auth.uid in existing().participantUids || isParentConversationMember(conversationId));
+        }
       }
     }
   }

@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,25 +22,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Poll
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -53,6 +73,7 @@ import com.example.model.ConversationStatus
 import com.example.model.MessageType
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.ui.components.ConversationActionsSheet
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.LoadingStateView
@@ -61,12 +82,14 @@ import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.delay
 
 @Composable
 fun ChatsListScreen(
     currentUserId: String,
     myProfile: UserProfile?,
     conversationsState: UiState<List<Conversation>>,
+    drafts: Map<String, String>,
     searchQuery: String,
     selectedFilter: ChatFilter,
     selectedConversationId: String?,
@@ -74,9 +97,25 @@ fun ChatsListScreen(
     onFilterChanged: (ChatFilter) -> Unit,
     onConversationClick: (Conversation) -> Unit,
     onFindPeopleClick: () -> Unit,
+    onCreateGroupClick: () -> Unit,
+    onJoinGroupClick: () -> Unit,
+    onTogglePin: (Conversation) -> Unit,
+    onToggleMute: (Conversation) -> Unit,
+    onToggleArchive: (Conversation) -> Unit,
+    onClearChat: (Conversation) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    var actionTarget by remember { mutableStateOf<Conversation?>(null) }
+    var clearTarget by remember { mutableStateOf<Conversation?>(null) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Header
@@ -110,7 +149,40 @@ fun ChatsListScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
+
+            // Quick group creation / join row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onCreateGroupClick,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("new_group_button")
+                ) {
+                    Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.createGroup, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onJoinGroupClick,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("join_group_button")
+                ) {
+                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.joinGroup, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             // Search bar
             OutlinedTextField(
@@ -154,14 +226,23 @@ fun ChatsListScreen(
                         ChatFilter.ALL -> strings.filterAll
                         ChatFilter.OPEN -> strings.filterOpen
                         ChatFilter.SOLVED -> strings.filterSolved
+                        ChatFilter.GROUPS -> strings.filterGroups
                         ChatFilter.PHOTOS -> strings.filterPhotos
                         ChatFilter.VOICE -> strings.filterVoice
+                        ChatFilter.FILES -> strings.filterFiles
+                        ChatFilter.POLLS -> strings.filterPolls
                         ChatFilter.TEXT -> strings.filterText
+                        ChatFilter.ARCHIVED -> strings.filterArchived
                     }
                     FilterChip(
                         selected = isSelected,
                         onClick = { onFilterChanged(filter) },
                         label = { Text(label) },
+                        leadingIcon = if (filter == ChatFilter.ARCHIVED) {
+                            { Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else if (filter == ChatFilter.GROUPS) {
+                            { Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -177,22 +258,29 @@ fun ChatsListScreen(
             is UiState.Error -> ErrorStateView(message = conversationsState.message)
             is UiState.Success -> {
                 val filtered = remember(conversationsState.data, searchQuery, selectedFilter, currentUserId) {
-                    conversationsState.data.filter { conv ->
+                    val base = conversationsState.data.filter { conv ->
+                        val isArchived = conv.isArchivedBy(currentUserId)
+                        val archiveMatch = if (selectedFilter == ChatFilter.ARCHIVED) isArchived else !isArchived
                         val matchesQuery = if (searchQuery.isBlank()) true else {
                             conv.otherName(currentUserId).contains(searchQuery, ignoreCase = true) ||
                                 conv.subjectTag.contains(searchQuery, ignoreCase = true) ||
-                                conv.lastMessageText.contains(searchQuery, ignoreCase = true)
+                                conv.lastMessageText.contains(searchQuery, ignoreCase = true) ||
+                                conv.groupDescription.contains(searchQuery, ignoreCase = true)
                         }
                         val matchesFilter = when (selectedFilter) {
-                            ChatFilter.ALL -> true
+                            ChatFilter.ALL, ChatFilter.ARCHIVED -> true
                             ChatFilter.OPEN -> conv.parsedStatus == ConversationStatus.OPEN
                             ChatFilter.SOLVED -> conv.parsedStatus == ConversationStatus.SOLVED
+                            ChatFilter.GROUPS -> conv.isGroup
                             ChatFilter.PHOTOS -> conv.parsedLastType == MessageType.IMAGE && !conv.lastMessageDeleted
                             ChatFilter.VOICE -> conv.parsedLastType == MessageType.VOICE && !conv.lastMessageDeleted
+                            ChatFilter.FILES -> conv.parsedLastType == MessageType.FILE && !conv.lastMessageDeleted
+                            ChatFilter.POLLS -> conv.parsedLastType == MessageType.POLL && !conv.lastMessageDeleted
                             ChatFilter.TEXT -> conv.parsedLastType == MessageType.TEXT && conv.lastMessageText.isNotBlank()
                         }
-                        matchesQuery && matchesFilter
+                        archiveMatch && matchesQuery && matchesFilter
                     }
+                    base.sortedByDescending { it.isPinnedBy(currentUserId) }
                 }
 
                 if (conversationsState.data.isEmpty()) {
@@ -206,8 +294,8 @@ fun ChatsListScreen(
                     )
                 } else if (filtered.isEmpty()) {
                     EmptyStateView(
-                        icon = Icons.Rounded.Search,
-                        title = strings.noMatchesTitle,
+                        icon = if (selectedFilter == ChatFilter.ARCHIVED) Icons.Rounded.Archive else Icons.Rounded.Search,
+                        title = if (selectedFilter == ChatFilter.ARCHIVED) strings.archivedBanner else strings.noMatchesTitle,
                         subtitle = strings.noMatchesSubtitle,
                         actionLabel = strings.clearFilters,
                         onAction = {
@@ -230,8 +318,11 @@ fun ChatsListScreen(
                             ConversationRowCard(
                                 conversation = conv,
                                 currentUserId = currentUserId,
+                                draftText = drafts[conv.id].orEmpty(),
+                                nowMs = nowMs,
                                 selected = conv.id == selectedConversationId,
-                                onClick = { onConversationClick(conv) }
+                                onClick = { onConversationClick(conv) },
+                                onLongClick = { actionTarget = conv }
                             )
                         }
                     }
@@ -239,14 +330,55 @@ fun ChatsListScreen(
             }
         }
     }
+
+    actionTarget?.let { conv ->
+        ConversationActionsSheet(
+            conversation = conv,
+            currentUserId = currentUserId,
+            onTogglePin = { onTogglePin(conv) },
+            onToggleMute = { onToggleMute(conv) },
+            onToggleArchive = { onToggleArchive(conv) },
+            onClearChat = { clearTarget = conv },
+            onDismiss = { actionTarget = null }
+        )
+    }
+
+    clearTarget?.let { conv ->
+        AlertDialog(
+            onDismissRequest = { clearTarget = null },
+            title = { Text(strings.clearChat) },
+            text = { Text(strings.clearChatConfirm) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clearTarget = null
+                        onClearChat(conv)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(strings.clearChat)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearTarget = null }) { Text(strings.cancel) }
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRowCard(
     conversation: Conversation,
     currentUserId: String,
+    draftText: String,
+    nowMs: Long,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val otherName = conversation.otherName(currentUserId)
@@ -255,11 +387,14 @@ private fun ConversationRowCard(
     val unreadCount = conversation.unreadCountFor(currentUserId)
     val hasUnread = unreadCount > 0
     val isSolved = conversation.parsedStatus == ConversationStatus.SOLVED
+    val isPinned = conversation.isPinnedBy(currentUserId)
+    val isMuted = conversation.isMutedBy(currentUserId)
+    val typingNames = conversation.typingNames(currentUserId, nowMs)
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("conversation_card_${conversation.id}"),
         shape = RoundedCornerShape(20.dp),
         color = when {
@@ -283,11 +418,31 @@ private fun ConversationRowCard(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            UserAvatar(
-                name = otherName,
-                role = otherRole,
-                size = 52.dp
-            )
+            Box {
+                UserAvatar(
+                    name = otherName,
+                    role = otherRole,
+                    size = 52.dp
+                )
+                if (conversation.isGroup) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(20.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = strings.filterGroups,
+                                tint = MaterialTheme.colorScheme.onSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -295,16 +450,38 @@ private fun ConversationRowCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = otherName,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = otherName,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = strings.pinChat,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        if (isMuted) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                                contentDescription = strings.muteChat,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatRelativeTime(conversation.lastMessageAt ?: conversation.createdAt),
@@ -328,6 +505,29 @@ private fun ConversationRowCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         when {
+                            typingNames.isNotEmpty() -> {
+                                Text(
+                                    text = if (conversation.isGroup) {
+                                        "${typingNames.joinToString(", ")} ${strings.typingLabel}"
+                                    } else strings.typingLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontStyle = FontStyle.Italic,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            draftText.isNotBlank() -> {
+                                Text(
+                                    text = "${strings.draftLabel} $draftText",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             conversation.lastMessageDeleted -> {
                                 Icon(
                                     imageVector = Icons.Rounded.Block,
@@ -366,6 +566,20 @@ private fun ConversationRowCard(
                                         tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(15.dp)
                                     )
+                                } else if (conversation.parsedLastType == MessageType.FILE) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = strings.filterFiles,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                } else if (conversation.parsedLastType == MessageType.POLL) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Poll,
+                                        contentDescription = strings.filterPolls,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                 }
                                 Text(
                                     text = (if (isMine) "You: " else "") + conversation.lastMessageText,
@@ -388,7 +602,7 @@ private fun ConversationRowCard(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (isMuted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                                 .testTag("unread_badge_${conversation.id}")
@@ -413,7 +627,21 @@ private fun ConversationRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RoleBadge(role = otherRole)
+                    if (conversation.isGroup) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "${conversation.participantUids.size} ${strings.membersTab}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else {
+                        RoleBadge(role = otherRole)
+                    }
                     if (conversation.subjectTag.isNotBlank()) {
                         SubjectTagPill(subject = conversation.subjectTag)
                     }

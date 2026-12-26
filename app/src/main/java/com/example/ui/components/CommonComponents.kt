@@ -401,3 +401,19 @@ private fun isYesterday(now: Calendar, target: Calendar): Boolean {
     val yesterday = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
     return isSameDay(yesterday, target)
 }
+
+fun formatLastSeen(
+    timestamp: Timestamp?,
+    onlineLabel: String,
+    lastSeenPrefix: String
+): String {
+    val date = timestamp?.toDate() ?: return ""
+    val diffMs = (System.currentTimeMillis() - date.time).coerceAtLeast(0L)
+    return when {
+        diffMs <= 120_000L -> onlineLabel
+        diffMs < 3_600_000L -> "$lastSeenPrefix ${(diffMs / 60_000L).coerceAtLeast(1)}m ago"
+        diffMs < 86_400_000L -> "$lastSeenPrefix ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)}"
+        else -> "$lastSeenPrefix ${formatRelativeTime(timestamp)}"
+    }
+}
+

@@ -57,6 +57,7 @@ import com.example.ui.components.RoleBadge
 import com.example.ui.components.SafeTutoringBanner
 import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.formatLastSeen
 import com.example.ui.i18n.LocalAppStrings
 
 private val AvailableGreen = Color(0xFF1B8A4E)
@@ -174,7 +175,7 @@ fun DirectoryScreen(
                                 person.bio.contains(searchQuery, ignoreCase = true)
                         }
                         matchesRole && matchesQuery
-                    }.sortedByDescending { it.availableNow }
+                    }.sortedByDescending { it.isRecentlyActive() || it.availableNow }
                 }
 
                 if (directoryState.data.isEmpty()) {
@@ -233,6 +234,10 @@ private fun DirectoryPersonCard(
     onStartChat: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isOnline = profile.isRecentlyActive() || profile.availableNow
+    val lastSeenLabel = remember(profile.lastSeenAt, strings) {
+        formatLastSeen(profile.lastSeenAt, strings.onlineNow, strings.lastSeenPrefix)
+    }
 
     Surface(
         modifier = Modifier
@@ -256,7 +261,7 @@ private fun DirectoryPersonCard(
                     photoUrl = profile.photoUrl,
                     size = 52.dp
                 )
-                if (profile.availableNow) {
+                if (isOnline) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -288,13 +293,13 @@ private fun DirectoryPersonCard(
                         SubjectTagPill(subject = profile.subject)
                     }
                 }
-                if (profile.availableNow || profile.officeHours.isNotBlank()) {
+                if (isOnline || lastSeenLabel.isNotBlank() || profile.officeHours.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (profile.availableNow) {
+                        if (isOnline) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -306,11 +311,19 @@ private fun DirectoryPersonCard(
                                         .background(AvailableGreen)
                                 )
                                 Text(
-                                    text = strings.availableNow,
+                                    text = if (profile.isRecentlyActive()) strings.onlineNow else strings.availableNow,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = AvailableGreen
                                 )
                             }
+                        } else if (lastSeenLabel.isNotBlank()) {
+                            Text(
+                                text = lastSeenLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         if (profile.officeHours.isNotBlank()) {
                             Row(

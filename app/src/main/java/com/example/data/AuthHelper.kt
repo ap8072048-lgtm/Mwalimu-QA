@@ -139,3 +139,40 @@ fun signOut(
         }
     }
 }
+
+suspend fun reauthenticateWithGoogle(
+    context: Context,
+    credentialManager: CredentialManager
+): Result<Unit> {
+    val user = Firebase.auth.currentUser
+        ?: return Result.failure(IllegalStateException("Not signed in."))
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Unable to verify Google account without an Activity."))
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        return Result.failure(IllegalStateException("Google Sign-In configuration is missing."))
+    }
+    return try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        val cred = credentialManager.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Unexpected credential type returned."))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Log.w("Auth", "Google re-authentication cancelled: ${e.message}", e)
+        Result.failure(IllegalStateException("Account verification cancelled."))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("Auth", "Google re-authentication failed", e)
+        Result.failure(e)
+    }
+}

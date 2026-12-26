@@ -26,6 +26,7 @@
       "properties": {
         "uid": { "type": "string" },
         "email": { "type": "string" },
+        "fcmTokens": { "type": "array", "description": "FCM device tokens for background push alerts." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]

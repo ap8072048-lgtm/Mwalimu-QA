@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,10 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -101,6 +111,26 @@ fun SavedNotesScreen(
     var audioProgress by remember { mutableFloatStateOf(0f) }
     var pollJob by remember { mutableStateOf<Job?>(null) }
     var fullScreenImage by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
+    var showExportMenu by remember { mutableStateOf(false) }
+
+    val allNotes = (bookmarksState as? UiState.Success)?.data.orEmpty()
+    val exportText = remember(allNotes) { buildStudySheetText(allNotes) }
+
+    val saveTxtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(exportText.toByteArray(Charsets.UTF_8))
+                } ?: error("Could not open destination file.")
+            }.onSuccess {
+                onShowError("Study notes saved as .txt")
+            }.onFailure {
+                onShowError(it.localizedMessage ?: "Failed to save study notes.")
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -109,7 +139,9 @@ fun SavedNotesScreen(
         }
     }
 
-    val savedFilters = remember { listOf(ChatFilter.ALL, ChatFilter.PHOTOS, ChatFilter.VOICE, ChatFilter.TEXT) }
+    val savedFilters = remember {
+        listOf(ChatFilter.ALL, ChatFilter.PHOTOS, ChatFilter.VOICE, ChatFilter.FILES, ChatFilter.POLLS, ChatFilter.TEXT)
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -117,16 +149,70 @@ fun SavedNotesScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = strings.savedTitle,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = strings.savedSubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.savedTitle,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = strings.savedSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (allNotes.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { showExportMenu = true },
+                            modifier = Modifier.testTag("export_notes_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.IosShare,
+                                contentDescription = strings.exportNotes,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(strings.shareStudySheet) },
+                                leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Mwalimu Q&A Study Notes")
+                                        putExtra(Intent.EXTRA_TEXT, exportText)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, strings.exportNotes))
+                                    }.onFailure {
+                                        onShowError("No app available to share notes.")
+                                    }
+                                },
+                                modifier = Modifier.testTag("export_share_sheet")
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.saveStudyFile) },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    saveTxtLauncher.launch("mwalimu_study_notes.txt")
+                                },
+                                modifier = Modifier.testTag("export_save_txt")
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -163,6 +249,8 @@ fun SavedNotesScreen(
                         ChatFilter.ALL -> strings.filterAll
                         ChatFilter.PHOTOS -> strings.filterPhotos
                         ChatFilter.VOICE -> strings.filterVoice
+                        ChatFilter.FILES -> strings.filterFiles
+                        ChatFilter.POLLS -> strings.filterPolls
                         ChatFilter.TEXT -> strings.filterText
                         else -> filter.label
                     }
@@ -194,6 +282,8 @@ fun SavedNotesScreen(
                         val matchesType = when (selectedFilter) {
                             ChatFilter.PHOTOS -> bm.parsedType == MessageType.IMAGE
                             ChatFilter.VOICE -> bm.parsedType == MessageType.VOICE
+                            ChatFilter.FILES -> bm.parsedType == MessageType.FILE
+                            ChatFilter.POLLS -> bm.parsedType == MessageType.POLL
                             ChatFilter.TEXT -> bm.parsedType == MessageType.TEXT
                             else -> true
                         }
@@ -405,6 +495,50 @@ private fun SavedBookmarkCard(
                         )
                     }
                 }
+                MessageType.FILE -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = item.text.ifBlank { "Shared document" },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                MessageType.POLL -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Poll,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = item.text.ifBlank { "Poll / Quiz" },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
                 MessageType.TEXT -> {
                     Text(text = item.text, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -429,5 +563,28 @@ private fun SavedBookmarkCard(
                 }
             }
         }
+    }
+}
+
+private fun buildStudySheetText(notes: List<BookmarkItem>): String = buildString {
+    appendLine("Mwalimu Q&A — Saved Study Notes")
+    appendLine("================================")
+    appendLine()
+    notes.forEachIndexed { idx, bm ->
+        val header = buildString {
+            append("${idx + 1}. ")
+            if (bm.subjectTag.isNotBlank()) append("[${bm.subjectTag}] ")
+            append(bm.senderName.ifBlank { "Study Partner" })
+        }
+        appendLine(header)
+        val body = when (bm.parsedType) {
+            MessageType.IMAGE -> bm.text.ifBlank { "[Photo of work]" }
+            MessageType.VOICE -> "[Voice explanation · ${formatDuration((bm.audioDurationSec ?: 0L).toInt())}]"
+            MessageType.FILE -> "[Document] ${bm.text.ifBlank { "Attached file" }}"
+            MessageType.POLL -> "[Poll / Quiz] ${bm.text}"
+            MessageType.TEXT -> bm.text
+        }
+        appendLine(body)
+        appendLine()
     }
 }

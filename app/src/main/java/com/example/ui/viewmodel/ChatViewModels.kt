@@ -25,18 +25,26 @@ import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 class HomeViewModel(
     private val repository: ChatRepository,
@@ -128,39 +136,59 @@ class HomeViewModel(
     private val _isSavingProfile = MutableStateFlow(false)
     val isSavingProfile: StateFlow<Boolean> = _isSavingProfile.asStateFlow()
 
+    private val _isDeletingAccount = MutableStateFlow(false)
+    val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
-    fun updateChatSearch(query: String) {
-        _chatSearchQuery.value = query
+    fun updateChatSearch(query: String) { _chatSearchQuery.value = query }
+    fun updateChatFilter(filter: ChatFilter) { _chatFilter.value = filter }
+    fun updateDirectorySearch(query: String) { _directorySearchQuery.value = query }
+    fun updateDirectoryRoleFilter(role: UserRole?) { _directoryRoleFilter.value = role }
+    fun updateSavedSearch(query: String) { _savedSearchQuery.value = query }
+    fun updateSavedFilter(filter: ChatFilter) { _savedFilter.value = filter }
+    fun consumeSnackbar() { _snackbarMessage.value = null }
+    fun showMessage(msg: String) { _snackbarMessage.value = msg }
+
+    fun pingPresence() {
+        viewModelScope.launch { repository.updateLastSeen() }
     }
 
-    fun updateChatFilter(filter: ChatFilter) {
-        _chatFilter.value = filter
+    fun registerFcmToken(token: String) {
+        viewModelScope.launch { repository.registerFcmToken(token) }
     }
 
-    fun updateDirectorySearch(query: String) {
-        _directorySearchQuery.value = query
+    suspend fun removeFcmToken(token: String) {
+        repository.removeFcmToken(token)
     }
 
-    fun updateDirectoryRoleFilter(role: UserRole?) {
-        _directoryRoleFilter.value = role
-    }
-
-    fun updateSavedSearch(query: String) {
-        _savedSearchQuery.value = query
-    }
-
-    fun updateSavedFilter(filter: ChatFilter) {
-        _savedFilter.value = filter
-    }
-
-    fun consumeSnackbar() {
-        _snackbarMessage.value = null
-    }
-
-    fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
+    fun deleteAccount(
+        reauthenticate: suspend () -> Result<Unit>,
+        onFinalizeAuthDelete: suspend () -> Result<Unit>,
+        onSuccess: () -> Unit
+    ) {
+        if (_isDeletingAccount.value) return
+        viewModelScope.launch {
+            _isDeletingAccount.value = true
+            val reauth = reauthenticate()
+            if (reauth.isFailure) {
+                _isDeletingAccount.value = false
+                _snackbarMessage.value = reauth.exceptionOrNull()?.localizedMessage ?: "Account verification failed."
+                return@launch
+            }
+            val dataRes = repository.deleteAccountData()
+            if (dataRes.isFailure) {
+                _isDeletingAccount.value = false
+                _snackbarMessage.value = friendlyErrorMessage(dataRes.exceptionOrNull() ?: Exception("Delete failed"))
+                return@launch
+            }
+            val authRes = onFinalizeAuthDelete()
+            _isDeletingAccount.value = false
+            authRes
+                .onSuccess { onSuccess() }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not delete sign-in account." }
+        }
     }
 
     fun saveProfile(
@@ -232,9 +260,64 @@ class HomeViewModel(
         onReady: (String) -> Unit
     ) {
         viewModelScope.launch {
-            val result = repository.getOrCreateConversation(myProfile, otherProfile, subjectTag)
-            result
+            repository.getOrCreateConversation(myProfile, otherProfile, subjectTag)
                 .onSuccess { onReady(it) }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun createStudyGroup(
+        myProfile: UserProfile,
+        name: String,
+        description: String,
+        subjectTag: String,
+        members: List<UserProfile>,
+        onReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.createStudyGroup(myProfile, name, description, subjectTag, members)
+                .onSuccess { onReady(it) }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun joinGroupByCode(
+        myProfile: UserProfile,
+        code: String,
+        onReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.joinGroupByCode(myProfile, code)
+                .onSuccess { onReady(it) }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationPin(conversationId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationPin(conversationId, pinned)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationMute(conversationId: String, muted: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationMute(conversationId, muted)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationArchive(conversationId: String, archived: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationArchive(conversationId, archived)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun clearConversation(conversationId: String) {
+        viewModelScope.launch {
+            repository.clearConversationForMe(conversationId)
+                .onSuccess { _snackbarMessage.value = "Chat cleared" }
                 .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
         }
     }
@@ -255,6 +338,8 @@ data class AudioPlaybackUi(
 
 data class RecordingUi(
     val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
+    val isLocked: Boolean = false,
     val elapsedSec: Int = 0,
     val liveBars: List<Int> = emptyList()
 )
@@ -278,6 +363,23 @@ class ConversationViewModel(
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = UiState.Loading
             )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val otherUserProfileState: StateFlow<UserProfile?> = conversationState
+        .map { state ->
+            val conv = (state as? UiState.Success)?.data
+            if (conv != null && !conv.isGroup) conv.otherUid(currentUserId) else null
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { otherUid ->
+            if (otherUid.isNullOrBlank() || otherUid == currentUserId) flowOf(null)
+            else repository.observeUserProfile(otherUid).catch { emit(null) }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
 
     val messagesState: StateFlow<UiState<List<MessageUiItem>>> =
         repository.observeMessages(currentUserId, conversationId)
@@ -322,6 +424,9 @@ class ConversationViewModel(
     private val _replyingToMessage = MutableStateFlow<ChatMessage?>(null)
     val replyingToMessage: StateFlow<ChatMessage?> = _replyingToMessage.asStateFlow()
 
+    private val _selectedMessageIds = MutableStateFlow<Set<String>>(emptySet())
+    val selectedMessageIds: StateFlow<Set<String>> = _selectedMessageIds.asStateFlow()
+
     private val _pendingImage = MutableStateFlow<EncodedImage?>(null)
     val pendingImage: StateFlow<EncodedImage?> = _pendingImage.asStateFlow()
 
@@ -330,6 +435,9 @@ class ConversationViewModel(
 
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
+
+    private val _isLoadingFileMessageId = MutableStateFlow<String?>(null)
+    val isLoadingFileMessageId: StateFlow<String?> = _isLoadingFileMessageId.asStateFlow()
 
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
@@ -354,23 +462,41 @@ class ConversationViewModel(
 
     private var recordJob: Job? = null
     private var playbackJob: Job? = null
+    private var typingClearJob: Job? = null
+    private var lastTypingPingMs: Long = 0L
+
+    fun loadInitialDraft(draft: String) {
+        if (_composerText.value.isEmpty() && draft.isNotBlank()) {
+            _composerText.value = draft
+        }
+    }
 
     fun onComposerChanged(text: String) {
         _composerText.value = text
+        if (_editingMessage.value != null) return
+        val now = System.currentTimeMillis()
+        if (text.isNotBlank()) {
+            if (now - lastTypingPingMs >= 4_000L) {
+                lastTypingPingMs = now
+                viewModelScope.launch { repository.setTyping(conversationId, true) }
+            }
+            typingClearJob?.cancel()
+            typingClearJob = viewModelScope.launch {
+                delay(5_000L)
+                repository.setTyping(conversationId, false)
+            }
+        } else {
+            typingClearJob?.cancel()
+            lastTypingPingMs = 0L
+            viewModelScope.launch { repository.setTyping(conversationId, false) }
+        }
     }
 
-    fun consumeSnackbar() {
-        _snackbarMessage.value = null
-    }
-
-    fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
-    }
+    fun consumeSnackbar() { _snackbarMessage.value = null }
+    fun showMessage(msg: String) { _snackbarMessage.value = msg }
 
     fun markRead() {
-        viewModelScope.launch {
-            repository.markConversationRead(conversationId)
-        }
+        viewModelScope.launch { repository.markConversationRead(conversationId) }
     }
 
     fun toggleSearch() {
@@ -395,9 +521,80 @@ class ConversationViewModel(
 
     fun stepSearchMatch(delta: Int, totalMatches: Int) {
         if (totalMatches <= 0) return
-        val next = (_activeMatchIndex.value + delta + totalMatches) % totalMatches
-        _activeMatchIndex.value = next
+        _activeMatchIndex.value = (_activeMatchIndex.value + delta + totalMatches) % totalMatches
     }
+
+    // --- Multi-Select ---
+
+    fun startSelecting(messageId: String) {
+        _selectedMessageIds.value = setOf(messageId)
+    }
+
+    fun toggleSelection(messageId: String) {
+        _selectedMessageIds.update { current ->
+            if (messageId in current) current - messageId else current + messageId
+        }
+    }
+
+    fun clearSelection() {
+        _selectedMessageIds.value = emptySet()
+    }
+
+    fun bulkSaveSelected() {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        val selected = selectedMessages()
+        if (selected.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkSaveBookmarks(conv, selected)
+                .onSuccess { count ->
+                    _snackbarMessage.value = "Saved $count ${if (count == 1) "note" else "notes"}"
+                    clearSelection()
+                }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun bulkDeleteSelected() {
+        val all = (messagesState.value as? UiState.Success)?.data.orEmpty().map { it.message }
+        val selected = selectedMessages()
+        if (selected.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkSoftDeleteMessages(conversationId, selected, all.lastOrNull()?.id)
+                .onSuccess { count ->
+                    _snackbarMessage.value = if (count > 0) "Deleted $count message(s)" else "Only your own messages can be deleted"
+                    clearSelection()
+                }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun selectedMessages(): List<ChatMessage> {
+        val ids = _selectedMessageIds.value
+        if (ids.isEmpty()) return emptyList()
+        return (messagesState.value as? UiState.Success)?.data.orEmpty()
+            .map { it.message }
+            .filter { it.id in ids }
+    }
+
+    fun forwardMessages(
+        messages: List<ChatMessage>,
+        targetConversation: Conversation,
+        senderName: String,
+        onDone: () -> Unit = {}
+    ) {
+        if (messages.isEmpty()) return
+        viewModelScope.launch {
+            repository.forwardMessages(messages, targetConversation, senderName)
+                .onSuccess { count ->
+                    _snackbarMessage.value = "Forwarded $count message(s) to ${targetConversation.otherName(currentUserId)}"
+                    clearSelection()
+                    onDone()
+                }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    // --- Edit / Reply / Media ---
 
     fun startEditing(message: ChatMessage) {
         if (message.deleted || message.senderId != currentUserId) return
@@ -418,13 +615,8 @@ class ConversationViewModel(
         _replyingToMessage.value = message
     }
 
-    fun cancelReplying() {
-        _replyingToMessage.value = null
-    }
-
-    fun clearPendingImage() {
-        _pendingImage.value = null
-    }
+    fun cancelReplying() { _replyingToMessage.value = null }
+    fun clearPendingImage() { _pendingImage.value = null }
 
     fun attachImage(context: Context, uri: Uri) {
         viewModelScope.launch {
@@ -449,7 +641,78 @@ class ConversationViewModel(
         }
     }
 
-    fun submitComposer(senderName: String) {
+    fun attachAndSendFile(context: Context, uri: Uri, senderName: String) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: run {
+            _snackbarMessage.value = "Chat is still loading."
+            return
+        }
+        val replying = _replyingToMessage.value
+        viewModelScope.launch {
+            _isPreparingMedia.value = true
+            val encoded = MediaCodecHelper.encodeFileFromUri(context, uri)
+            _isPreparingMedia.value = false
+            encoded
+                .onSuccess { file ->
+                    _isSending.value = true
+                    val res = repository.sendFileMessage(conv, senderName, file, "", replying)
+                    _isSending.value = false
+                    res
+                        .onSuccess { _replyingToMessage.value = null }
+                        .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+                }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not attach file." }
+        }
+    }
+
+    fun prepareSharedFile(
+        context: Context,
+        message: ChatMessage,
+        onReady: (File) -> Unit
+    ) {
+        if (_isLoadingFileMessageId.value != null) return
+        viewModelScope.launch {
+            _isLoadingFileMessageId.value = message.id
+            val fileRes = MediaCodecHelper.writeChunksToCache(
+                context = context,
+                messageId = message.id,
+                fileName = message.fileName.orEmpty().ifBlank { "document" },
+                inlineBase64 = message.fileData,
+                chunkLoader = { repository.loadFileChunks(conversationId, message.id) }
+            )
+            _isLoadingFileMessageId.value = null
+            fileRes
+                .onSuccess(onReady)
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not load document." }
+        }
+    }
+
+    fun sendPoll(
+        senderName: String,
+        question: String,
+        options: List<String>,
+        correctIndex: Int?,
+        explanation: String?
+    ) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: run {
+            _snackbarMessage.value = "Chat is still loading."
+            return
+        }
+        viewModelScope.launch {
+            _isSending.value = true
+            val res = repository.sendPollMessage(conv, senderName, question, options, correctIndex, explanation)
+            _isSending.value = false
+            res.onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun voteOnPoll(message: ChatMessage, optionIndex: Int) {
+        viewModelScope.launch {
+            repository.voteOnPoll(conversationId, message, optionIndex)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun submitComposer(senderName: String, onSent: () -> Unit = {}) {
         val conv = (conversationState.value as? UiState.Success)?.data ?: run {
             _snackbarMessage.value = "Chat is still loading."
             return
@@ -459,6 +722,9 @@ class ConversationViewModel(
         val replying = _replyingToMessage.value
         val image = _pendingImage.value
         val text = _composerText.value
+
+        typingClearJob?.cancel()
+        lastTypingPingMs = 0L
 
         if (editing != null) {
             val isLatest = currentMessages.lastOrNull()?.id == editing.id
@@ -470,6 +736,7 @@ class ConversationViewModel(
                     .onSuccess {
                         _editingMessage.value = null
                         _composerText.value = ""
+                        onSent()
                     }
                     .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
             }
@@ -483,6 +750,7 @@ class ConversationViewModel(
                         _pendingImage.value = null
                         _replyingToMessage.value = null
                         _composerText.value = ""
+                        onSent()
                     }
                     .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
             }
@@ -495,6 +763,7 @@ class ConversationViewModel(
                     .onSuccess {
                         _replyingToMessage.value = null
                         _composerText.value = ""
+                        onSent()
                     }
                     .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
             }
@@ -540,6 +809,99 @@ class ConversationViewModel(
                 .onSuccess {
                     _snackbarMessage.value = if (message != null) "Answer pinned" else "Unpinned"
                 }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationPin(pinned: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationPin(conversationId, pinned)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationMute(muted: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationMute(conversationId, muted)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setConversationArchive(archived: Boolean) {
+        viewModelScope.launch {
+            repository.setConversationArchive(conversationId, archived)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun clearChatForMe() {
+        viewModelScope.launch {
+            repository.clearConversationForMe(conversationId)
+                .onSuccess { _snackbarMessage.value = "Chat cleared" }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun addMemberToGroup(member: UserProfile) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.addMemberToGroup(conv, member)
+                .onSuccess { _snackbarMessage.value = "Added ${member.displayName}" }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun removeMemberFromGroup(targetUid: String) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.removeMemberFromGroup(conv, targetUid)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun updateGroupDetails(name: String, description: String) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.updateGroupDetails(conv, name, description)
+                .onSuccess { _snackbarMessage.value = "Group updated" }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun setGroupMemberAdmin(targetUid: String, makeAdmin: Boolean) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.setGroupMemberAdmin(conv, targetUid, makeAdmin)
+                .onSuccess {
+                    _snackbarMessage.value = if (makeAdmin) "Member promoted to admin" else "Admin role removed"
+                }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun regenerateInviteCode() {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.regenerateInviteCode(conv)
+                .onSuccess { code -> _snackbarMessage.value = "New invite code: $code" }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun revokeInviteCode() {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.revokeInviteCode(conv)
+                .onSuccess { _snackbarMessage.value = "Invite code revoked" }
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
+    fun leaveGroup(onLeft: () -> Unit) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.leaveGroup(conv)
+                .onSuccess { onLeft() }
                 .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
         }
     }
@@ -594,7 +956,7 @@ class ConversationViewModel(
         }
     }
 
-    // --- Voice Recording ---
+    // --- Voice Recording (with lock + pause/resume) ---
 
     fun startVoiceRecording() {
         stopPlayback()
@@ -606,20 +968,42 @@ class ConversationViewModel(
                 ?: "Could not start voice recording."
             return
         }
-        _recording.value = RecordingUi(isRecording = true, elapsedSec = 0, liveBars = listOf(14))
+        _recording.value = RecordingUi(isRecording = true, isPaused = false, isLocked = false, elapsedSec = 0, liveBars = listOf(14))
         recordJob?.cancel()
         recordJob = viewModelScope.launch {
             while (isActive && voiceRecorder.isRecording) {
-                val amp = voiceRecorder.sampleAmplitude()
+                val paused = voiceRecorder.isPaused
                 val sec = voiceRecorder.elapsedSeconds()
-                _recording.update { state ->
-                    val updatedBars = (state.liveBars + amp).takeLast(24)
-                    state.copy(isRecording = true, elapsedSec = sec, liveBars = updatedBars)
+                if (!paused) {
+                    val amp = voiceRecorder.sampleAmplitude()
+                    _recording.update { state ->
+                        val updatedBars = (state.liveBars + amp).takeLast(24)
+                        state.copy(isRecording = true, isPaused = false, elapsedSec = sec, liveBars = updatedBars)
+                    }
+                } else {
+                    _recording.update { state -> state.copy(isPaused = true, elapsedSec = sec) }
                 }
                 if (sec >= 60) break
                 delay(140L)
             }
         }
+    }
+
+    fun togglePauseRecording() {
+        if (!voiceRecorder.isRecording) return
+        if (voiceRecorder.isPaused) {
+            if (voiceRecorder.resume()) {
+                _recording.update { it.copy(isPaused = false) }
+            }
+        } else {
+            if (voiceRecorder.pause()) {
+                _recording.update { it.copy(isPaused = true) }
+            }
+        }
+    }
+
+    fun toggleLockRecording() {
+        _recording.update { it.copy(isLocked = !it.isLocked) }
     }
 
     fun cancelVoiceRecording() {
@@ -745,6 +1129,10 @@ class ConversationViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        typingClearJob?.cancel()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { repository.setTyping(conversationId, false) }
+        }
         recordJob?.cancel()
         playbackJob?.cancel()
         voiceRecorder.stopAndDiscard()
@@ -755,9 +1143,11 @@ class ConversationViewModel(
         private const val STOP_TIMEOUT_MILLIS = 5000L
 
         fun matchesFilter(message: ChatMessage, filter: ChatFilter): Boolean = when (filter) {
-            ChatFilter.ALL, ChatFilter.OPEN, ChatFilter.SOLVED -> true
+            ChatFilter.ALL, ChatFilter.OPEN, ChatFilter.SOLVED, ChatFilter.GROUPS, ChatFilter.ARCHIVED -> true
             ChatFilter.PHOTOS -> !message.deleted && message.parsedType == MessageType.IMAGE
             ChatFilter.VOICE -> !message.deleted && message.parsedType == MessageType.VOICE
+            ChatFilter.FILES -> !message.deleted && message.parsedType == MessageType.FILE
+            ChatFilter.POLLS -> !message.deleted && message.parsedType == MessageType.POLL
             ChatFilter.TEXT -> !message.deleted && message.parsedType == MessageType.TEXT
         }
 
@@ -766,6 +1156,8 @@ class ConversationViewModel(
             if (message.deleted) return false
             return message.text.contains(query, ignoreCase = true) ||
                 message.senderName.contains(query, ignoreCase = true) ||
+                (message.fileName?.contains(query, ignoreCase = true) == true) ||
+                message.pollOptions.any { it.contains(query, ignoreCase = true) } ||
                 (message.replyToPreview?.contains(query, ignoreCase = true) == true)
         }
     }

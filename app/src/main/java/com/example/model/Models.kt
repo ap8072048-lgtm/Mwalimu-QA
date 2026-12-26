@@ -19,7 +19,9 @@ enum class UserRole(val key: String, val label: String) {
 enum class MessageType(val key: String) {
     TEXT("text"),
     IMAGE("image"),
-    VOICE("voice");
+    VOICE("voice"),
+    FILE("file"),
+    POLL("poll");
 
     companion object {
         fun fromKey(raw: String?): MessageType =
@@ -41,9 +43,13 @@ enum class ChatFilter(val label: String) {
     ALL("All"),
     OPEN("Open"),
     SOLVED("Solved"),
+    GROUPS("Groups"),
     PHOTOS("Photos"),
     VOICE("Voice"),
-    TEXT("Text")
+    FILES("Files"),
+    POLLS("Polls"),
+    TEXT("Text"),
+    ARCHIVED("Archived")
 }
 
 val QUICK_REACTIONS = listOf("👍", "✅", "❓", "💡", "🙏", "❤️")
@@ -81,11 +87,17 @@ data class UserProfile(
     val bio: String = "",
     val officeHours: String = "",
     val availableNow: Boolean = false,
+    val lastSeenAt: Timestamp? = null,
     val photoUrl: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val parsedRole: UserRole get() = UserRole.fromKey(role)
+
+    fun isRecentlyActive(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val ts = lastSeenAt?.toDate()?.time ?: return availableNow
+        return (nowMs - ts) <= 120_000L
+    }
 }
 
 @Keep
@@ -94,6 +106,7 @@ data class PrivateUserInfo(
     @DocumentId val id: String = "",
     val uid: String = "",
     val email: String = "",
+    val fcmTokens: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -135,11 +148,27 @@ data class BlockedUser(
 
 @Keep
 @IgnoreExtraProperties
+data class GroupInviteInfo(
+    @DocumentId val id: String = "",
+    val conversationId: String = "",
+    val groupName: String = "",
+    val subjectTag: String = "",
+    val adminUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Conversation(
     @DocumentId val id: String = "",
     val participantUids: List<String> = emptyList(),
     val participantNames: Map<String, String> = emptyMap(),
     val participantRoles: Map<String, String> = emptyMap(),
+    val isGroup: Boolean = false,
+    val groupName: String = "",
+    val groupDescription: String = "",
+    val adminUids: List<String> = emptyList(),
+    val inviteCode: String = "",
     val subjectTag: String = "",
     val status: String = ConversationStatus.OPEN.key,
     val pinnedMessageId: String? = null,
@@ -147,6 +176,11 @@ data class Conversation(
     val pinnedMessageSender: String? = null,
     val unreadCounts: Map<String, Long> = emptyMap(),
     val lastReadAt: Map<String, Timestamp> = emptyMap(),
+    val typing: Map<String, Timestamp> = emptyMap(),
+    val pinnedBy: Map<String, Boolean> = emptyMap(),
+    val mutedBy: Map<String, Boolean> = emptyMap(),
+    val archivedBy: Map<String, Boolean> = emptyMap(),
+    val clearedAt: Map<String, Timestamp> = emptyMap(),
     val lastMessageText: String = "",
     val lastMessageType: String = MessageType.TEXT.key,
     val lastMessageSenderId: String = "",
@@ -159,16 +193,42 @@ data class Conversation(
         participantUids.firstOrNull { it != currentUid } ?: currentUid
 
     fun otherName(currentUid: String): String =
-        participantNames[otherUid(currentUid)]?.takeIf { it.isNotBlank() } ?: "Study Partner"
+        if (isGroup) groupName.ifBlank { "Study Group" }
+        else participantNames[otherUid(currentUid)]?.takeIf { it.isNotBlank() } ?: "Study Partner"
 
     fun otherRole(currentUid: String): UserRole =
         UserRole.fromKey(participantRoles[otherUid(currentUid)])
 
+    fun isAdmin(uid: String): Boolean = uid in adminUids
+
     fun unreadCountFor(uid: String): Int =
         (unreadCounts[uid] ?: 0L).toInt().coerceAtLeast(0)
 
-    fun otherLastReadAt(currentUid: String): Timestamp? =
-        lastReadAt[otherUid(currentUid)]
+    fun isPinnedBy(uid: String): Boolean = pinnedBy[uid] == true
+    fun isMutedBy(uid: String): Boolean = mutedBy[uid] == true
+    fun isArchivedBy(uid: String): Boolean = archivedBy[uid] == true
+    fun clearedAtFor(uid: String): Timestamp? = clearedAt[uid]
+
+    fun otherLastReadAt(currentUid: String): Timestamp? {
+        if (isGroup) {
+            return lastReadAt.filterKeys { it != currentUid }.values.maxByOrNull { it.seconds * 1000L + it.nanoseconds / 1_000_000L }
+        }
+        return lastReadAt[otherUid(currentUid)]
+    }
+
+    fun membersWhoRead(currentUid: String, messageCreatedAt: Timestamp?): List<Pair<String, Timestamp>> {
+        if (messageCreatedAt == null) return emptyList()
+        val msgSec = messageCreatedAt.seconds
+        return lastReadAt.entries
+            .filter { (uid, ts) -> uid != currentUid && uid in participantUids && ts.seconds >= msgSec }
+            .sortedByDescending { it.value.seconds }
+            .map { (uid, ts) -> uid to ts }
+    }
+
+    fun typingNames(currentUid: String, nowMs: Long = System.currentTimeMillis()): List<String> =
+        typing.entries
+            .filter { (uid, ts) -> uid != currentUid && (nowMs - ts.toDate().time) <= 10_000L }
+            .map { (uid, _) -> participantNames[uid]?.substringBefore(' ') ?: "Someone" }
 
     val parsedStatus: ConversationStatus get() = ConversationStatus.fromKey(status)
     val parsedLastType: MessageType get() = MessageType.fromKey(lastMessageType)
@@ -176,6 +236,11 @@ data class Conversation(
     companion object {
         fun deterministicId(uidA: String, uidB: String): String =
             listOf(uidA.trim(), uidB.trim()).sorted().joinToString("_")
+
+        fun generateInviteCode(): String {
+            val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            return (1..6).map { chars.random() }.joinToString("")
+        }
     }
 }
 
@@ -195,11 +260,21 @@ data class ChatMessage(
     val audioData: String? = null,
     val audioDurationSec: Long? = null,
     val waveform: List<Long> = emptyList(),
+    val fileData: String? = null,
+    val fileChunkCount: Long? = null,
+    val fileName: String? = null,
+    val fileMimeType: String? = null,
+    val fileSizeBytes: Long? = null,
+    val pollOptions: List<String> = emptyList(),
+    val pollVotes: Map<String, Long> = emptyMap(),
+    val pollCorrectIndex: Long? = null,
+    val pollExplanation: String? = null,
     val replyToMessageId: String? = null,
     val replyToSenderName: String? = null,
     val replyToPreview: String? = null,
     val replyToType: String? = null,
     val reactions: Map<String, String> = emptyMap(),
+    val forwarded: Boolean = false,
     val edited: Boolean = false,
     val deleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -207,6 +282,7 @@ data class ChatMessage(
 ) {
     val parsedType: MessageType get() = MessageType.fromKey(messageType)
     val hasReply: Boolean get() = !replyToMessageId.isNullOrBlank()
+    val isQuiz: Boolean get() = pollCorrectIndex != null && pollCorrectIndex in pollOptions.indices.map { it.toLong() }
 }
 
 data class MessageUiItem(
