@@ -1,0 +1,433 @@
+package com.example.ui.screens
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.MediaCodecHelper
+import com.example.data.VoicePlayer
+import com.example.data.formatDuration
+import com.example.model.BookmarkItem
+import com.example.model.ChatFilter
+import com.example.model.MessageType
+import com.example.model.UiState
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.ErrorStateView
+import com.example.ui.components.FullScreenImageDialog
+import com.example.ui.components.LoadingStateView
+import com.example.ui.components.SubjectTagPill
+import com.example.ui.components.formatRelativeTime
+import com.example.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+@Composable
+fun SavedNotesScreen(
+    bookmarksState: UiState<List<BookmarkItem>>,
+    searchQuery: String,
+    selectedFilter: ChatFilter,
+    onSearchChanged: (String) -> Unit,
+    onFilterChanged: (ChatFilter) -> Unit,
+    onOpenConversation: (String) -> Unit,
+    onRemoveBookmark: (String) -> Unit,
+    onShowError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val player = remember(context) { VoicePlayer(context.applicationContext) }
+    var activeAudioId by remember { mutableStateOf<String?>(null) }
+    var isAudioPlaying by remember { mutableStateOf(false) }
+    var audioProgress by remember { mutableFloatStateOf(0f) }
+    var pollJob by remember { mutableStateOf<Job?>(null) }
+    var fullScreenImage by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pollJob?.cancel()
+            player.stop()
+        }
+    }
+
+    val savedFilters = remember { listOf(ChatFilter.ALL, ChatFilter.PHOTOS, ChatFilter.VOICE, ChatFilter.TEXT) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = strings.savedTitle,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = strings.savedSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChanged,
+                placeholder = { Text(strings.searchSavedHint) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChanged("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.clear)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("saved_search_input")
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(savedFilters) { filter ->
+                    val label = when (filter) {
+                        ChatFilter.ALL -> strings.filterAll
+                        ChatFilter.PHOTOS -> strings.filterPhotos
+                        ChatFilter.VOICE -> strings.filterVoice
+                        ChatFilter.TEXT -> strings.filterText
+                        else -> filter.label
+                    }
+                    FilterChip(
+                        selected = selectedFilter == filter,
+                        onClick = { onFilterChanged(filter) },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+        }
+
+        when (bookmarksState) {
+            is UiState.Loading -> LoadingStateView()
+            is UiState.Error -> ErrorStateView(bookmarksState.message)
+            is UiState.Success -> {
+                val filtered = remember(bookmarksState.data, searchQuery, selectedFilter) {
+                    bookmarksState.data.filter { bm ->
+                        val matchesQuery = if (searchQuery.isBlank()) true else {
+                            bm.text.contains(searchQuery, ignoreCase = true) ||
+                                bm.subjectTag.contains(searchQuery, ignoreCase = true) ||
+                                bm.senderName.contains(searchQuery, ignoreCase = true) ||
+                                bm.otherUserName.contains(searchQuery, ignoreCase = true)
+                        }
+                        val matchesType = when (selectedFilter) {
+                            ChatFilter.PHOTOS -> bm.parsedType == MessageType.IMAGE
+                            ChatFilter.VOICE -> bm.parsedType == MessageType.VOICE
+                            ChatFilter.TEXT -> bm.parsedType == MessageType.TEXT
+                            else -> true
+                        }
+                        matchesQuery && matchesType
+                    }
+                }
+
+                if (bookmarksState.data.isEmpty()) {
+                    EmptyStateView(
+                        icon = Icons.Outlined.BookmarkBorder,
+                        title = strings.noSavedTitle,
+                        subtitle = strings.noSavedSubtitle
+                    )
+                } else if (filtered.isEmpty()) {
+                    EmptyStateView(
+                        icon = Icons.Rounded.Search,
+                        title = strings.noMatchesTitle,
+                        subtitle = strings.noMatchesSubtitle,
+                        actionLabel = strings.clearFilters,
+                        onAction = {
+                            onSearchChanged("")
+                            onFilterChanged(ChatFilter.ALL)
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { bm ->
+                            SavedBookmarkCard(
+                                item = bm,
+                                isPlaying = activeAudioId == bm.id && isAudioPlaying,
+                                progress = if (activeAudioId == bm.id) audioProgress else 0f,
+                                onImageClick = { bitmap -> fullScreenImage = bitmap to bm.text },
+                                onToggleVoice = {
+                                    val audio = bm.audioData ?: return@SavedBookmarkCard
+                                    val playing = player.playOrToggle(
+                                        messageId = bm.id,
+                                        base64Audio = audio,
+                                        speed = 1.0f,
+                                        onPrepared = {
+                                            activeAudioId = bm.id
+                                            isAudioPlaying = true
+                                            audioProgress = 0f
+                                        },
+                                        onComplete = {
+                                            pollJob?.cancel()
+                                            activeAudioId = null
+                                            isAudioPlaying = false
+                                            audioProgress = 0f
+                                        },
+                                        onError = { err ->
+                                            pollJob?.cancel()
+                                            onShowError(err)
+                                            activeAudioId = null
+                                            isAudioPlaying = false
+                                        }
+                                    )
+                                    isAudioPlaying = playing
+                                    if (playing) {
+                                        activeAudioId = bm.id
+                                        pollJob?.cancel()
+                                        pollJob = scope.launch {
+                                            while (isActive && player.isPlaying(bm.id)) {
+                                                audioProgress = player.currentProgress(bm.id)
+                                                delay(120L)
+                                            }
+                                        }
+                                    } else {
+                                        pollJob?.cancel()
+                                    }
+                                },
+                                onOpenChat = { onOpenConversation(bm.conversationId) },
+                                onRemove = {
+                                    if (activeAudioId == bm.id) {
+                                        pollJob?.cancel()
+                                        player.stop()
+                                        activeAudioId = null
+                                        isAudioPlaying = false
+                                    }
+                                    onRemoveBookmark(bm.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fullScreenImage?.let { (bitmap, caption) ->
+        FullScreenImageDialog(bitmap = bitmap, caption = caption, onDismiss = { fullScreenImage = null })
+    }
+}
+
+@Composable
+private fun SavedBookmarkCard(
+    item: BookmarkItem,
+    isPlaying: Boolean,
+    progress: Float,
+    onImageClick: (Bitmap) -> Unit,
+    onToggleVoice: () -> Unit,
+    onOpenChat: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = item.senderName,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.subjectTag.isNotBlank()) SubjectTagPill(item.subjectTag)
+                }
+                Text(
+                    text = formatRelativeTime(item.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            when (item.parsedType) {
+                MessageType.IMAGE -> {
+                    val bitmap = remember(item.id, item.imageData) {
+                        MediaCodecHelper.decodeImage("bm_${item.id}", item.imageData)
+                    }
+                    if (bitmap != null) {
+                        val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat())
+                            .coerceIn(0.75f, 1.8f)
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = item.text.ifBlank { "Saved study photo" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio)
+                                .heightIn(max = 220.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onImageClick(bitmap) }
+                        )
+                    }
+                    if (item.text.isNotBlank()) {
+                        Text(text = item.text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                MessageType.VOICE -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clickable(onClick = onToggleVoice),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                        Text(
+                            text = formatDuration((item.audioDurationSec ?: 0L).toInt()),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+                MessageType.TEXT -> {
+                    Text(text = item.text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onOpenChat) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.openOriginalChat)
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        imageVector = Icons.Rounded.BookmarkRemove,
+                        contentDescription = strings.removeNote,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}

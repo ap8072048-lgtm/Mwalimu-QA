@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Mwalimu Q&amp;A</string>
+    <string name="app_subtitle">Zanzibar Tutor &amp; Learner Chat</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_chats">Chats</string>
+    <string name="nav_directory">People</string>
+    <string name="nav_profile">Profile</string>
+    <string name="role_learner">Learner</string>
+    <string name="role_tutor">Tutor</string>
+    <string name="search_chats_hint">Search chats or subjects…</string>
+    <string name="search_messages_hint">Search in this chat…</string>
+    <string name="search_people_hint">Search tutors, learners, or subjects…</string>
+    <string name="message_hint">Ask a question…</string>
+    <string name="photo_caption_hint">Add a caption for your work…</string>
+    <string name="message_deleted">This message was deleted</string>
+    <string name="message_edited">Edited</string>
+    <string name="editing_message">Editing message</string>
+    <string name="recording_voice">Recording…</string>
+    <string name="mic_permission_needed">Microphone permission is needed to record voice messages.</string>
+    <string name="delete_message_title">Delete message?</string>
+    <string name="delete_message_body">Choose whether to replace this message with a deleted notice for everyone, or remove it permanently.</string>
+    <string name="delete_for_everyone">Delete for everyone</string>
+    <string name="delete_permanently">Remove permanently</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="edit">Edit</string>
+    <string name="copy">Copy text</string>
+    <string name="delete">Delete</string>
+    <string name="retry">Retry</string>
+</resources>

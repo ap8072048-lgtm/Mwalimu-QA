@@ -1,0 +1,221 @@
+package com.example.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+enum class UserRole(val key: String, val label: String) {
+    LEARNER("learner", "Learner"),
+    TUTOR("tutor", "Tutor");
+
+    companion object {
+        fun fromKey(raw: String?): UserRole =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: LEARNER
+    }
+}
+
+enum class MessageType(val key: String) {
+    TEXT("text"),
+    IMAGE("image"),
+    VOICE("voice");
+
+    companion object {
+        fun fromKey(raw: String?): MessageType =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: TEXT
+    }
+}
+
+enum class ConversationStatus(val key: String) {
+    OPEN("open"),
+    SOLVED("solved");
+
+    companion object {
+        fun fromKey(raw: String?): ConversationStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: OPEN
+    }
+}
+
+enum class ChatFilter(val label: String) {
+    ALL("All"),
+    OPEN("Open"),
+    SOLVED("Solved"),
+    PHOTOS("Photos"),
+    VOICE("Voice"),
+    TEXT("Text")
+}
+
+val QUICK_REACTIONS = listOf("👍", "✅", "❓", "💡", "🙏", "❤️")
+
+val REPORT_REASONS = listOf(
+    "Inappropriate content",
+    "Harassment or bullying",
+    "Spam or advertising",
+    "Sharing personal contact info",
+    "Impersonation"
+)
+
+val ZANZIBAR_SUBJECTS = listOf(
+    "Mathematics",
+    "Physics",
+    "Chemistry",
+    "Biology",
+    "English",
+    "Kiswahili",
+    "Geography",
+    "History",
+    "ICT",
+    "General Q&A"
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val displayName: String = "",
+    val role: String = UserRole.LEARNER.key,
+    val subject: String = "",
+    val school: String = "",
+    val bio: String = "",
+    val officeHours: String = "",
+    val availableNow: Boolean = false,
+    val photoUrl: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedRole: UserRole get() = UserRole.fromKey(role)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PrivateUserInfo(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val email: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BookmarkItem(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val conversationId: String = "",
+    val messageId: String = "",
+    val otherUserName: String = "",
+    val subjectTag: String = "",
+    val senderName: String = "",
+    val messageType: String = MessageType.TEXT.key,
+    val text: String = "",
+    val imageData: String? = null,
+    val audioData: String? = null,
+    val audioDurationSec: Long? = null,
+    val waveform: List<Long> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val parsedType: MessageType get() = MessageType.fromKey(messageType)
+
+    companion object {
+        fun deterministicId(conversationId: String, messageId: String): String =
+            "${conversationId}_${messageId}".take(128)
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class BlockedUser(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val blockedUid: String = "",
+    val blockedName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Conversation(
+    @DocumentId val id: String = "",
+    val participantUids: List<String> = emptyList(),
+    val participantNames: Map<String, String> = emptyMap(),
+    val participantRoles: Map<String, String> = emptyMap(),
+    val subjectTag: String = "",
+    val status: String = ConversationStatus.OPEN.key,
+    val pinnedMessageId: String? = null,
+    val pinnedMessageText: String? = null,
+    val pinnedMessageSender: String? = null,
+    val unreadCounts: Map<String, Long> = emptyMap(),
+    val lastReadAt: Map<String, Timestamp> = emptyMap(),
+    val lastMessageText: String = "",
+    val lastMessageType: String = MessageType.TEXT.key,
+    val lastMessageSenderId: String = "",
+    val lastMessageDeleted: Boolean = false,
+    @ServerTimestamp val lastMessageAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun otherUid(currentUid: String): String =
+        participantUids.firstOrNull { it != currentUid } ?: currentUid
+
+    fun otherName(currentUid: String): String =
+        participantNames[otherUid(currentUid)]?.takeIf { it.isNotBlank() } ?: "Study Partner"
+
+    fun otherRole(currentUid: String): UserRole =
+        UserRole.fromKey(participantRoles[otherUid(currentUid)])
+
+    fun unreadCountFor(uid: String): Int =
+        (unreadCounts[uid] ?: 0L).toInt().coerceAtLeast(0)
+
+    fun otherLastReadAt(currentUid: String): Timestamp? =
+        lastReadAt[otherUid(currentUid)]
+
+    val parsedStatus: ConversationStatus get() = ConversationStatus.fromKey(status)
+    val parsedLastType: MessageType get() = MessageType.fromKey(lastMessageType)
+
+    companion object {
+        fun deterministicId(uidA: String, uidB: String): String =
+            listOf(uidA.trim(), uidB.trim()).sorted().joinToString("_")
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessage(
+    @DocumentId val id: String = "",
+    val conversationId: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val participantUids: List<String> = emptyList(),
+    val messageType: String = MessageType.TEXT.key,
+    val text: String = "",
+    val imageData: String? = null,
+    val imageWidth: Long? = null,
+    val imageHeight: Long? = null,
+    val audioData: String? = null,
+    val audioDurationSec: Long? = null,
+    val waveform: List<Long> = emptyList(),
+    val replyToMessageId: String? = null,
+    val replyToSenderName: String? = null,
+    val replyToPreview: String? = null,
+    val replyToType: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val edited: Boolean = false,
+    val deleted: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedType: MessageType get() = MessageType.fromKey(messageType)
+    val hasReply: Boolean get() = !replyToMessageId.isNullOrBlank()
+}
+
+data class MessageUiItem(
+    val message: ChatMessage,
+    val pendingSync: Boolean = false
+)
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}

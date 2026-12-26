@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public directory profile for a Zanzibar tutor or learner (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "displayName": { "type": "string", "description": "Public display name (1..60 chars)." },
+        "role": { "type": "string", "enum": ["learner", "tutor"], "description": "User role." },
+        "subject": { "type": "string", "description": "Primary subjects taught or studied (0..80 chars)." },
+        "school": { "type": "string", "description": "School or institution in Zanzibar (0..80 chars)." },
+        "bio": { "type": "string", "description": "Short bio (0..200 chars)." },
+        "officeHours": { "type": "string", "description": "Optional tutor office hours (0..80 chars)." },
+        "availableNow": { "type": "boolean", "description": "Whether the tutor is currently available." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL (0..500 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp." }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Strictly owner-only PII document containing user email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "BookmarkItem": {
+      "title": "BookmarkItem",
+      "description": "Owner-only saved revision note bookmarked from a Q&A message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "otherUserName": { "type": "string" },
+        "subjectTag": { "type": "string" },
+        "senderName": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["text", "image", "voice"] },
+        "text": { "type": "string" },
+        "imageData": { "type": "string" },
+        "audioData": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
+        "waveform": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "conversationId", "messageId", "senderName", "messageType", "text", "createdAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Owner-only blocked user record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "blockedUid": { "type": "string" },
+        "blockedName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "blockedUid", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "User-submitted safety report visible only to its author.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "reportedUid": { "type": "string" },
+        "reportedName": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reportedUid", "reason", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "1-on-1 Q&A thread with open/solved status, pinned answer, unread counts, and read receipts.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "participantNames": { "type": "object" },
+        "participantRoles": { "type": "object" },
+        "subjectTag": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "solved"] },
+        "pinnedMessageId": { "type": "string" },
+        "pinnedMessageText": { "type": "string" },
+        "pinnedMessageSender": { "type": "string" },
+        "unreadCounts": { "type": "object" },
+        "lastReadAt": { "type": "object" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageType": { "type": "string", "enum": ["text", "image", "voice"] },
+        "lastMessageSenderId": { "type": "string" },
+        "lastMessageDeleted": { "type": "boolean" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "participantUids", "participantNames", "participantRoles",
+        "lastMessageText", "lastMessageType", "lastMessageSenderId",
+        "lastMessageDeleted", "lastMessageAt", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Text, image, or voice message supporting replies, emoji reactions, editing, and deletion.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "messageType": { "type": "string", "enum": ["text", "image", "voice"] },
+        "text": { "type": "string" },
+        "imageData": { "type": "string" },
+        "imageWidth": { "type": "integer" },
+        "imageHeight": { "type": "integer" },
+        "audioData": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
+        "waveform": { "type": "array" },
+        "replyToMessageId": { "type": "string" },
+        "replyToSenderName": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "replyToType": { "type": "string", "enum": ["text", "image", "voice"] },
+        "reactions": { "type": "object" },
+        "edited": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId", "senderId", "senderName", "participantUids",
+        "messageType", "text", "edited", "deleted", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public directory profiles for tutors and learners."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Owner-only private user email metadata."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/BookmarkItem" },
+      "description": "Owner-only starred revision notes."
+    },
+    "/users/{userId}/blocked/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Owner-only blocked user entries."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "User-submitted safety reports readable only by the reporter."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "1-on-1 Q&A threads with status, pinned answer, unread counts, and read receipts."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages with replies, reactions, editing, deletion, images, and voice notes."
+    }
+  }
+}

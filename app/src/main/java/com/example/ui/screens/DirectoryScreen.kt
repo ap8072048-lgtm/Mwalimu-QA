@@ -1,0 +1,381 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.UiState
+import com.example.model.UserProfile
+import com.example.model.UserRole
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.ErrorStateView
+import com.example.ui.components.LoadingStateView
+import com.example.ui.components.RoleBadge
+import com.example.ui.components.SafeTutoringBanner
+import com.example.ui.components.SubjectTagPill
+import com.example.ui.components.UserAvatar
+import com.example.ui.i18n.LocalAppStrings
+
+private val AvailableGreen = Color(0xFF1B8A4E)
+
+@Composable
+fun DirectoryScreen(
+    directoryState: UiState<List<UserProfile>>,
+    searchQuery: String,
+    roleFilter: UserRole?,
+    onSearchChanged: (String) -> Unit,
+    onRoleFilterChanged: (UserRole?) -> Unit,
+    onStartChat: (UserProfile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = strings.navPeople,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = strings.authSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChanged,
+                placeholder = { Text(strings.searchPeopleHint) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = strings.searchPeopleHint) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChanged("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.clear)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("directory_search_input")
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = roleFilter == null,
+                        onClick = { onRoleFilterChanged(null) },
+                        label = { Text(strings.filterEveryone) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("directory_filter_all")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = roleFilter == UserRole.TUTOR,
+                        onClick = { onRoleFilterChanged(UserRole.TUTOR) },
+                        label = { Text(strings.filterTutors) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        modifier = Modifier.testTag("directory_filter_tutors")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = roleFilter == UserRole.LEARNER,
+                        onClick = { onRoleFilterChanged(UserRole.LEARNER) },
+                        label = { Text(strings.filterLearners) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("directory_filter_learners")
+                    )
+                }
+            }
+        }
+
+        when (directoryState) {
+            is UiState.Loading -> LoadingStateView("Finding tutors and learners…")
+            is UiState.Error -> ErrorStateView(message = directoryState.message)
+            is UiState.Success -> {
+                val filtered = remember(directoryState.data, searchQuery, roleFilter) {
+                    directoryState.data.filter { person ->
+                        val matchesRole = roleFilter == null || person.parsedRole == roleFilter
+                        val matchesQuery = if (searchQuery.isBlank()) true else {
+                            person.displayName.contains(searchQuery, ignoreCase = true) ||
+                                person.subject.contains(searchQuery, ignoreCase = true) ||
+                                person.school.contains(searchQuery, ignoreCase = true) ||
+                                person.officeHours.contains(searchQuery, ignoreCase = true) ||
+                                person.bio.contains(searchQuery, ignoreCase = true)
+                        }
+                        matchesRole && matchesQuery
+                    }.sortedByDescending { it.availableNow }
+                }
+
+                if (directoryState.data.isEmpty()) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SafeTutoringBanner()
+                        EmptyStateView(
+                            icon = Icons.Outlined.Group,
+                            title = strings.findPeopleBtn,
+                            subtitle = strings.noChatsSubtitle
+                        )
+                    }
+                } else if (filtered.isEmpty()) {
+                    EmptyStateView(
+                        icon = Icons.Rounded.Search,
+                        title = strings.noMatchesTitle,
+                        subtitle = strings.noMatchesSubtitle,
+                        actionLabel = strings.clearFilters,
+                        onAction = {
+                            onSearchChanged("")
+                            onRoleFilterChanged(null)
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 96.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item(key = "safety_banner") {
+                            SafeTutoringBanner(modifier = Modifier.padding(bottom = 2.dp))
+                        }
+                        items(filtered, key = { it.uid.ifBlank { it.id } }) { person ->
+                            DirectoryPersonCard(
+                                profile = person,
+                                onStartChat = { onStartChat(person) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryPersonCard(
+    profile: UserProfile,
+    onStartChat: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onStartChat)
+            .testTag("directory_person_${profile.uid}"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                UserAvatar(
+                    name = profile.displayName,
+                    role = profile.parsedRole,
+                    photoUrl = profile.photoUrl,
+                    size = 52.dp
+                )
+                if (profile.availableNow) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(AvailableGreen)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = profile.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoleBadge(role = profile.parsedRole)
+                    if (profile.subject.isNotBlank()) {
+                        SubjectTagPill(subject = profile.subject)
+                    }
+                }
+                if (profile.availableNow || profile.officeHours.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (profile.availableNow) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(AvailableGreen)
+                                )
+                                Text(
+                                    text = strings.availableNow,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AvailableGreen
+                                )
+                            }
+                        }
+                        if (profile.officeHours.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = profile.officeHours,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                if (profile.school.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = profile.school,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (profile.bio.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = profile.bio,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalIconButton(
+                onClick = onStartChat,
+                modifier = Modifier.testTag("start_chat_${profile.uid}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                    contentDescription = "Message ${profile.displayName}"
+                )
+            }
+        }
+    }
+}
