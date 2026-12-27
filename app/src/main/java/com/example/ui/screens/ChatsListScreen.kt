@@ -90,6 +90,13 @@ private val CORE_CHAT_FILTERS = listOf(
     ChatFilter.ARCHIVED
 )
 
+private val GROUP_FILTERS = listOf(
+    ChatFilter.ALL,
+    ChatFilter.OPEN,
+    ChatFilter.SOLVED,
+    ChatFilter.ARCHIVED
+)
+
 @Composable
 fun ChatsListScreen(
     currentUserId: String,
@@ -110,9 +117,18 @@ fun ChatsListScreen(
     onToggleArchive: (Conversation) -> Unit,
     onClearChat: (Conversation) -> Unit,
     modifier: Modifier = Modifier,
+    groupsOnly: Boolean = false,
     showFindPeopleHeaderAction: Boolean = false
 ) {
     val strings = LocalAppStrings.current
+    val tagPrefix = if (groupsOnly) "groups" else "chats"
+    val availableFilters = if (groupsOnly) GROUP_FILTERS else CORE_CHAT_FILTERS
+    val effectiveFilter = if (groupsOnly && selectedFilter == ChatFilter.GROUPS) {
+        ChatFilter.ALL
+    } else {
+        selectedFilter
+    }
+    val searchHint = if (groupsOnly) strings.searchGroupsHint else strings.searchChatsHint
     var actionTarget by remember { mutableStateOf<Conversation?>(null) }
     var clearTarget by remember { mutableStateOf<Conversation?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -128,12 +144,15 @@ fun ChatsListScreen(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header
+        // Header & Search
+        val groupCount = remember(conversationsState) {
+            (conversationsState as? UiState.Success)?.data?.count { it.isGroup } ?: 0
+        }
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -142,23 +161,34 @@ fun ChatsListScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Mwalimu Q&A Zanzibar",
+                        text = if (groupsOnly) strings.navGroups else "Mwalimu Q&A",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = myProfile?.let {
-                            val roleLabel = if (it.parsedRole.key == "tutor") strings.roleTutor else strings.roleLearner
-                            "${it.displayName.substringBefore(' ')} · $roleLabel"
-                        } ?: strings.authSubtitle,
+                        text = if (groupsOnly) {
+                            if (conversationsState is UiState.Success && groupCount > 0) {
+                                "$groupCount ${if (groupCount == 1) "study group" else "study groups"}"
+                            } else {
+                                strings.groupsSubtitle
+                            }
+                        } else {
+                            myProfile?.let {
+                                val roleLabel = if (it.parsedRole.key == "tutor") strings.roleTutor else strings.roleLearner
+                                "Zanzibar · ${it.displayName.substringBefore(' ')} · $roleLabel"
+                            } ?: strings.authSubtitle
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (showFindPeopleHeaderAction) {
+                    if (!groupsOnly && showFindPeopleHeaderAction) {
                         IconButton(
                             onClick = onFindPeopleClick,
                             modifier = Modifier.testTag("header_find_people_button")
@@ -172,7 +202,7 @@ fun ChatsListScreen(
                     }
                     FilledTonalIconButton(
                         onClick = onCreateGroupClick,
-                        modifier = Modifier.testTag("new_group_button")
+                        modifier = Modifier.testTag("${tagPrefix}_new_group_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GroupAdd,
@@ -181,7 +211,7 @@ fun ChatsListScreen(
                     }
                     IconButton(
                         onClick = onJoinGroupClick,
-                        modifier = Modifier.testTag("join_group_button")
+                        modifier = Modifier.testTag("${tagPrefix}_join_group_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.QrCode2,
@@ -198,15 +228,21 @@ fun ChatsListScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChanged,
-                placeholder = { Text(strings.searchChatsHint) },
+                placeholder = {
+                    Text(
+                        text = searchHint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = strings.searchChatsHint)
+                    Icon(Icons.Rounded.Search, contentDescription = searchHint)
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = { onSearchChanged("") },
-                            modifier = Modifier.testTag("clear_chat_search_button")
+                            modifier = Modifier.testTag("clear_${tagPrefix}_search_button")
                         ) {
                             Icon(Icons.Rounded.Close, contentDescription = strings.clear)
                         }
@@ -222,53 +258,65 @@ fun ChatsListScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("chats_search_input")
+                    .testTag("${tagPrefix}_search_input")
             )
+        }
 
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(CORE_CHAT_FILTERS) { filter ->
-                    val isSelected = selectedFilter == filter
-                    val label = when (filter) {
-                        ChatFilter.ALL -> strings.filterAll
-                        ChatFilter.OPEN -> strings.filterOpen
-                        ChatFilter.SOLVED -> strings.filterSolved
-                        ChatFilter.GROUPS -> strings.filterGroups
-                        ChatFilter.ARCHIVED -> strings.filterArchived
-                        else -> filter.label
-                    }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onFilterChanged(filter) },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("chats_filter_${filter.name.lowercase()}")
-                    )
+        LazyRow(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(availableFilters) { filter ->
+                val isSelected = effectiveFilter == filter
+                val label = when (filter) {
+                    ChatFilter.ALL -> strings.filterAll
+                    ChatFilter.OPEN -> strings.filterOpen
+                    ChatFilter.SOLVED -> strings.filterSolved
+                    ChatFilter.GROUPS -> strings.filterGroups
+                    ChatFilter.ARCHIVED -> strings.filterArchived
+                    else -> filter.label
                 }
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onFilterChanged(filter) },
+                    label = { Text(label, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier.testTag("${tagPrefix}_filter_${filter.name.lowercase()}")
+                )
             }
         }
 
+        Spacer(Modifier.height(8.dp))
+
         when (conversationsState) {
-            is UiState.Loading -> LoadingStateView("Loading your Q&A chats…")
+            is UiState.Loading -> LoadingStateView(
+                if (groupsOnly) "Loading your study groups…" else "Loading your Q&A chats…"
+            )
             is UiState.Error -> ErrorStateView(message = conversationsState.message)
             is UiState.Success -> {
-                val filtered = remember(conversationsState.data, searchQuery, selectedFilter, currentUserId) {
-                    val base = conversationsState.data.filter { conv ->
+                val baseItems = remember(conversationsState.data, groupsOnly) {
+                    if (groupsOnly) conversationsState.data.filter { it.isGroup }
+                    else conversationsState.data
+                }
+                val filtered = remember(baseItems, searchQuery, effectiveFilter, currentUserId) {
+                    val base = baseItems.filter { conv ->
                         val isArchived = conv.isArchivedBy(currentUserId)
-                        val archiveMatch = if (selectedFilter == ChatFilter.ARCHIVED) isArchived else !isArchived
+                        val archiveMatch = if (effectiveFilter == ChatFilter.ARCHIVED) isArchived else !isArchived
                         val matchesQuery = if (searchQuery.isBlank()) true else {
                             conv.otherName(currentUserId).contains(searchQuery, ignoreCase = true) ||
                                 conv.subjectTag.contains(searchQuery, ignoreCase = true) ||
                                 conv.lastMessageText.contains(searchQuery, ignoreCase = true) ||
                                 conv.groupDescription.contains(searchQuery, ignoreCase = true)
                         }
-                        val matchesFilter = when (selectedFilter) {
+                        val matchesFilter = when (effectiveFilter) {
                             ChatFilter.ALL, ChatFilter.ARCHIVED -> true
                             ChatFilter.OPEN -> conv.parsedStatus == ConversationStatus.OPEN
                             ChatFilter.SOLVED -> conv.parsedStatus == ConversationStatus.SOLVED
@@ -284,19 +332,19 @@ fun ChatsListScreen(
                     base.sortedByDescending { it.isPinnedBy(currentUserId) }
                 }
 
-                if (conversationsState.data.isEmpty()) {
+                if (baseItems.isEmpty()) {
                     EmptyStateView(
-                        icon = Icons.Outlined.Forum,
-                        title = strings.noChatsTitle,
-                        subtitle = strings.noChatsSubtitle,
-                        actionLabel = strings.findPeopleBtn,
-                        onAction = onFindPeopleClick,
-                        actionTestTag = "empty_find_people_button"
+                        icon = if (groupsOnly) Icons.Rounded.Groups else Icons.Outlined.Forum,
+                        title = if (groupsOnly) strings.noGroupsTitle else strings.noChatsTitle,
+                        subtitle = if (groupsOnly) strings.noGroupsSubtitle else strings.noChatsSubtitle,
+                        actionLabel = if (groupsOnly) strings.createGroup else strings.findPeopleBtn,
+                        onAction = if (groupsOnly) onCreateGroupClick else onFindPeopleClick,
+                        actionTestTag = if (groupsOnly) "empty_create_group_button" else "empty_find_people_button"
                     )
                 } else if (filtered.isEmpty()) {
                     EmptyStateView(
-                        icon = if (selectedFilter == ChatFilter.ARCHIVED) Icons.Rounded.Archive else Icons.Rounded.Search,
-                        title = if (selectedFilter == ChatFilter.ARCHIVED) strings.archivedBanner else strings.noMatchesTitle,
+                        icon = if (effectiveFilter == ChatFilter.ARCHIVED) Icons.Rounded.Archive else Icons.Rounded.Search,
+                        title = if (effectiveFilter == ChatFilter.ARCHIVED) strings.archivedBanner else strings.noMatchesTitle,
                         subtitle = strings.noMatchesSubtitle,
                         actionLabel = strings.clearFilters,
                         onAction = {

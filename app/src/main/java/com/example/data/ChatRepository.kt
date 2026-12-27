@@ -12,6 +12,7 @@ import com.example.model.MessageUiItem
 import com.example.model.PrivateUserInfo
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.example.model.toConversation
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -326,7 +327,7 @@ class ChatRepository(
                 .get()
                 .await()
             for (doc in groupSnaps.documents) {
-                val conv = doc.toObject(Conversation::class.java) ?: continue
+                val conv = doc.toConversation() ?: continue
                 if (conv.isGroup) {
                     leaveGroupInternal(conv, uid)
                 }
@@ -551,7 +552,7 @@ class ChatRepository(
                 .whereArrayContains("participantUids", currentUserId)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snapshot.documents.mapNotNull { it.toConversation() }
                         .sortedWith(
                             compareByDescending<Conversation> { it.isPinnedBy(currentUserId) }
                                 .thenByDescending { it.lastMessageAt ?: it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
@@ -1206,7 +1207,7 @@ class ChatRepository(
             .snapshots()
             .map { snapshot ->
                 if (!snapshot.exists()) null
-                else snapshot.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                else snapshot.toConversation()
             }
             .catch { error ->
                 logIfActiveFirestoreError(error, currentUserId, OperationType.GET, path)

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
@@ -74,9 +76,12 @@ fun DirectoryScreen(
     onSearchChanged: (String) -> Unit,
     onRoleFilterChanged: (UserRole?) -> Unit,
     onStartChat: (UserProfile) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showBackButton: Boolean = false,
+    onBack: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    BackHandler(enabled = showBackButton, onBack = onBack)
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -86,25 +91,53 @@ fun DirectoryScreen(
             modifier = Modifier
                 .widthIn(max = 960.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp)
         ) {
-            Text(
-                text = strings.navPeople,
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = strings.authSubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (showBackButton) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("directory_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.findPeopleBtn,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = strings.directorySubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChanged,
-                placeholder = { Text(strings.searchPeopleHint) },
+                placeholder = {
+                    Text(
+                        text = strings.searchPeopleHint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = strings.searchPeopleHint) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -125,48 +158,56 @@ fun DirectoryScreen(
                     .fillMaxWidth()
                     .testTag("directory_search_input")
             )
+        }
 
-            Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = roleFilter == null,
-                        onClick = { onRoleFilterChanged(null) },
-                        label = { Text(strings.filterEveryone) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("directory_filter_all")
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = roleFilter == UserRole.TUTOR,
-                        onClick = { onRoleFilterChanged(UserRole.TUTOR) },
-                        label = { Text(strings.filterTutors) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ),
-                        modifier = Modifier.testTag("directory_filter_tutors")
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = roleFilter == UserRole.LEARNER,
-                        onClick = { onRoleFilterChanged(UserRole.LEARNER) },
-                        label = { Text(strings.filterLearners) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("directory_filter_learners")
-                    )
-                }
+        LazyRow(
+            modifier = Modifier
+                .widthIn(max = 960.dp)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                FilterChip(
+                    selected = roleFilter == null,
+                    onClick = { onRoleFilterChanged(null) },
+                    label = { Text(strings.filterEveryone, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier.testTag("directory_filter_all")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = roleFilter == UserRole.TUTOR,
+                    onClick = { onRoleFilterChanged(UserRole.TUTOR) },
+                    label = { Text(strings.filterTutors, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ),
+                    modifier = Modifier.testTag("directory_filter_tutors")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = roleFilter == UserRole.LEARNER,
+                    onClick = { onRoleFilterChanged(UserRole.LEARNER) },
+                    label = { Text(strings.filterLearners, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier.testTag("directory_filter_learners")
+                )
             }
         }
+
+        Spacer(Modifier.height(8.dp))
 
         when (directoryState) {
             is UiState.Loading -> LoadingStateView("Finding tutors and learners…")

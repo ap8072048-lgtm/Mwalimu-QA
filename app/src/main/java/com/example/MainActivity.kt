@@ -14,6 +14,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,12 +24,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -78,6 +80,7 @@ import com.example.data.VoicePlayer
 import com.example.data.VoiceRecorder
 import com.example.data.reauthenticateWithGoogle
 import com.example.data.signOut
+import com.example.model.ChatFilter
 import com.example.model.Conversation
 import com.example.model.UiState
 import com.example.model.UserProfile
@@ -124,7 +127,7 @@ private enum class HomeTab(
     val testTag: String
 ) {
     CHATS(Icons.Rounded.Forum, Icons.Outlined.Forum, "nav_chats"),
-    DIRECTORY(Icons.Rounded.Group, Icons.Outlined.Group, "nav_directory"),
+    GROUPS(Icons.Rounded.Groups, Icons.Outlined.Groups, "nav_groups"),
     SAVED(Icons.Rounded.Bookmark, Icons.Outlined.BookmarkBorder, "nav_saved"),
     PROFILE(Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile")
 }
@@ -290,6 +293,9 @@ private fun AuthenticatedWorkspace(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var activeTab by remember { mutableStateOf(HomeTab.CHATS) }
+    var showDirectory by remember { mutableStateOf(false) }
+    var groupSearchQuery by remember { mutableStateOf("") }
+    var groupFilter by remember { mutableStateOf(ChatFilter.ALL) }
     var openConversationId by remember { mutableStateOf<String?>(null) }
     var editingProfile by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
@@ -312,6 +318,7 @@ private fun AuthenticatedWorkspace(
 
     LaunchedEffect(deepLinkConversationId) {
         if (!deepLinkConversationId.isNullOrBlank()) {
+            showDirectory = false
             activeTab = HomeTab.CHATS
             openConversationId = deepLinkConversationId
             onConsumeDeepLink()
@@ -509,9 +516,82 @@ private fun AuthenticatedWorkspace(
                             val tabLabel: (HomeTab) -> String = { tab ->
                                 when (tab) {
                                     HomeTab.CHATS -> strings.navChats
-                                    HomeTab.DIRECTORY -> strings.navPeople
+                                    HomeTab.GROUPS -> strings.navGroups
                                     HomeTab.SAVED -> strings.navSaved
                                     HomeTab.PROFILE -> strings.navProfile
+                                }
+                            }
+                            val onSelectTab: (HomeTab) -> Unit = { tab ->
+                                showDirectory = false
+                                activeTab = tab
+                            }
+
+                            val renderConversationList: @Composable (groupsOnly: Boolean, showFindAction: Boolean) -> Unit =
+                                { groupsOnly, showFindAction ->
+                                    ChatsListScreen(
+                                        currentUserId = user.uid,
+                                        myProfile = myProfile,
+                                        conversationsState = conversationsState,
+                                        drafts = drafts,
+                                        searchQuery = if (groupsOnly) groupSearchQuery else chatSearchQuery,
+                                        selectedFilter = if (groupsOnly) groupFilter else chatFilter,
+                                        selectedConversationId = openConversationId,
+                                        groupsOnly = groupsOnly,
+                                        showFindPeopleHeaderAction = showFindAction,
+                                        onSearchChanged = { q ->
+                                            if (groupsOnly) groupSearchQuery = q else homeViewModel.updateChatSearch(q)
+                                        },
+                                        onFilterChanged = { f ->
+                                            if (groupsOnly) groupFilter = f else homeViewModel.updateChatFilter(f)
+                                        },
+                                        onConversationClick = { openConversationId = it.id },
+                                        onFindPeopleClick = { showDirectory = true },
+                                        onCreateGroupClick = { showCreateGroupDialog = true },
+                                        onJoinGroupClick = { showJoinGroupDialog = true },
+                                        onTogglePin = { conv ->
+                                            homeViewModel.setConversationPin(conv.id, !conv.isPinnedBy(user.uid))
+                                        },
+                                        onToggleMute = { conv ->
+                                            homeViewModel.setConversationMute(conv.id, !conv.isMutedBy(user.uid))
+                                        },
+                                        onToggleArchive = { conv ->
+                                            homeViewModel.setConversationArchive(conv.id, !conv.isArchivedBy(user.uid))
+                                        },
+                                        onClearChat = { conv ->
+                                            homeViewModel.clearConversation(conv.id)
+                                        }
+                                    )
+                                }
+
+                            val renderConversationSplitPane: @Composable RowScope.(groupsOnly: Boolean) -> Unit = { groupsOnly ->
+                                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) {
+                                    renderConversationList(groupsOnly, !groupsOnly && openConversationId != null)
+                                }
+                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) {
+                                    val convId = openConversationId
+                                    if (convId != null) {
+                                        ConversationHost(
+                                            currentUserId = user.uid,
+                                            conversationId = convId,
+                                            senderName = myProfile.displayName,
+                                            allConversations = allConversations,
+                                            directoryUsers = directoryUsers,
+                                            showBackButton = false,
+                                            onDraftChanged = { draftsVersion++ },
+                                            onBack = { openConversationId = null }
+                                        )
+                                    } else {
+                                        EmptyStateView(
+                                            icon = if (groupsOnly) Icons.Outlined.Groups else Icons.Outlined.Forum,
+                                            title = if (groupsOnly) "Select a study group" else "Select a Q&A chat",
+                                            subtitle = if (groupsOnly) {
+                                                "Choose a group on the left or create a new one."
+                                            } else {
+                                                "Choose a conversation on the left or start a new one from New Q&A."
+                                            }
+                                        )
+                                    }
                                 }
                             }
 
@@ -519,26 +599,41 @@ private fun AuthenticatedWorkspace(
                                 snackbarHost = { SnackbarHost(snackbarHostState) },
                                 contentWindowInsets = WindowInsets.safeDrawing,
                                 floatingActionButton = {
-                                    if (activeTab == HomeTab.CHATS && (!isExpanded || openConversationId == null)) {
-                                        ExtendedFloatingActionButton(
-                                            onClick = { activeTab = HomeTab.DIRECTORY },
-                                            icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
-                                            text = { Text(strings.newQaFab) },
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.testTag("new_chat_fab")
-                                        )
+                                    if (!showDirectory && (!isExpanded || openConversationId == null)) {
+                                        when (activeTab) {
+                                            HomeTab.CHATS -> {
+                                                ExtendedFloatingActionButton(
+                                                    onClick = { showDirectory = true },
+                                                    icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
+                                                    text = { Text(strings.newQaFab) },
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.testTag("new_chat_fab")
+                                                )
+                                            }
+                                            HomeTab.GROUPS -> {
+                                                ExtendedFloatingActionButton(
+                                                    onClick = { showCreateGroupDialog = true },
+                                                    icon = { Icon(Icons.Rounded.GroupAdd, contentDescription = null) },
+                                                    text = { Text(strings.createGroup) },
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.testTag("new_group_fab")
+                                                )
+                                            }
+                                            else -> Unit
+                                        }
                                     }
                                 },
                                 bottomBar = {
                                     if (!isMediumOrExpanded) {
                                         NavigationBar {
                                             HomeTab.entries.forEach { tab ->
-                                                val selected = activeTab == tab
+                                                val selected = !showDirectory && activeTab == tab
                                                 val label = tabLabel(tab)
                                                 NavigationBarItem(
                                                     selected = selected,
-                                                    onClick = { activeTab = tab },
+                                                    onClick = { onSelectTab(tab) },
                                                     icon = {
                                                         NavTabIcon(
                                                             tab = tab,
@@ -565,11 +660,11 @@ private fun AuthenticatedWorkspace(
                                             modifier = Modifier.fillMaxHeight()
                                         ) {
                                             HomeTab.entries.forEach { tab ->
-                                                val selected = activeTab == tab
+                                                val selected = !showDirectory && activeTab == tab
                                                 val label = tabLabel(tab)
                                                 NavigationRailItem(
                                                     selected = selected,
-                                                    onClick = { activeTab = tab },
+                                                    onClick = { onSelectTab(tab) },
                                                     icon = {
                                                         NavTabIcon(
                                                             tab = tab,
@@ -586,111 +681,43 @@ private fun AuthenticatedWorkspace(
                                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     }
 
-                                    when (activeTab) {
-                                        HomeTab.CHATS -> {
-                                            if (isExpanded) {
-                                                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) {
-                                                    ChatsListScreen(
-                                                        currentUserId = user.uid,
-                                                        myProfile = myProfile,
-                                                        conversationsState = conversationsState,
-                                                        drafts = drafts,
-                                                        searchQuery = chatSearchQuery,
-                                                        selectedFilter = chatFilter,
-                                                        selectedConversationId = openConversationId,
-                                                        showFindPeopleHeaderAction = openConversationId != null,
-                                                        onSearchChanged = homeViewModel::updateChatSearch,
-                                                        onFilterChanged = homeViewModel::updateChatFilter,
-                                                        onConversationClick = { openConversationId = it.id },
-                                                        onFindPeopleClick = { activeTab = HomeTab.DIRECTORY },
-                                                        onCreateGroupClick = { showCreateGroupDialog = true },
-                                                        onJoinGroupClick = { showJoinGroupDialog = true },
-                                                        onTogglePin = { conv ->
-                                                            homeViewModel.setConversationPin(conv.id, !conv.isPinnedBy(user.uid))
-                                                        },
-                                                        onToggleMute = { conv ->
-                                                            homeViewModel.setConversationMute(conv.id, !conv.isMutedBy(user.uid))
-                                                        },
-                                                        onToggleArchive = { conv ->
-                                                            homeViewModel.setConversationArchive(conv.id, !conv.isArchivedBy(user.uid))
-                                                        },
-                                                        onClearChat = { conv ->
-                                                            homeViewModel.clearConversation(conv.id)
-                                                        }
-                                                    )
-                                                }
-                                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                                Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) {
-                                                    val convId = openConversationId
-                                                    if (convId != null) {
-                                                        ConversationHost(
-                                                            currentUserId = user.uid,
-                                                            conversationId = convId,
-                                                            senderName = myProfile.displayName,
-                                                            allConversations = allConversations,
-                                                            directoryUsers = directoryUsers,
-                                                            showBackButton = false,
-                                                            onDraftChanged = { draftsVersion++ },
-                                                            onBack = { openConversationId = null }
-                                                        )
-                                                    } else {
-                                                        EmptyStateView(
-                                                            icon = Icons.Outlined.Forum,
-                                                            title = "Select a Q&A chat",
-                                                            subtitle = "Choose a conversation on the left or start a new one from People."
-                                                        )
-                                                    }
-                                                }
-                                            } else {
-                                                ChatsListScreen(
-                                                    currentUserId = user.uid,
+                                    if (showDirectory) {
+                                        DirectoryScreen(
+                                            directoryState = directoryState,
+                                            searchQuery = directorySearchQuery,
+                                            roleFilter = directoryRoleFilter,
+                                            showBackButton = true,
+                                            onBack = { showDirectory = false },
+                                            onSearchChanged = homeViewModel::updateDirectorySearch,
+                                            onRoleFilterChanged = homeViewModel::updateDirectoryRoleFilter,
+                                            onStartChat = { person ->
+                                                homeViewModel.openConversationWith(
                                                     myProfile = myProfile,
-                                                    conversationsState = conversationsState,
-                                                    drafts = drafts,
-                                                    searchQuery = chatSearchQuery,
-                                                    selectedFilter = chatFilter,
-                                                    selectedConversationId = openConversationId,
-                                                    onSearchChanged = homeViewModel::updateChatSearch,
-                                                    onFilterChanged = homeViewModel::updateChatFilter,
-                                                    onConversationClick = { openConversationId = it.id },
-                                                    onFindPeopleClick = { activeTab = HomeTab.DIRECTORY },
-                                                    onCreateGroupClick = { showCreateGroupDialog = true },
-                                                    onJoinGroupClick = { showJoinGroupDialog = true },
-                                                    onTogglePin = { conv ->
-                                                        homeViewModel.setConversationPin(conv.id, !conv.isPinnedBy(user.uid))
-                                                    },
-                                                    onToggleMute = { conv ->
-                                                        homeViewModel.setConversationMute(conv.id, !conv.isMutedBy(user.uid))
-                                                    },
-                                                    onToggleArchive = { conv ->
-                                                        homeViewModel.setConversationArchive(conv.id, !conv.isArchivedBy(user.uid))
-                                                    },
-                                                    onClearChat = { conv ->
-                                                        homeViewModel.clearConversation(conv.id)
+                                                    otherProfile = person,
+                                                    subjectTag = person.subject.ifBlank { "General Q&A" },
+                                                    onReady = { convId ->
+                                                        showDirectory = false
+                                                        activeTab = HomeTab.CHATS
+                                                        openConversationId = convId
                                                     }
                                                 )
                                             }
+                                        )
+                                    } else when (activeTab) {
+                                        HomeTab.CHATS -> {
+                                            if (isExpanded) {
+                                                renderConversationSplitPane(false)
+                                            } else {
+                                                renderConversationList(false, false)
+                                            }
                                         }
 
-                                        HomeTab.DIRECTORY -> {
-                                            DirectoryScreen(
-                                                directoryState = directoryState,
-                                                searchQuery = directorySearchQuery,
-                                                roleFilter = directoryRoleFilter,
-                                                onSearchChanged = homeViewModel::updateDirectorySearch,
-                                                onRoleFilterChanged = homeViewModel::updateDirectoryRoleFilter,
-                                                onStartChat = { person ->
-                                                    homeViewModel.openConversationWith(
-                                                        myProfile = myProfile,
-                                                        otherProfile = person,
-                                                        subjectTag = person.subject.ifBlank { "General Q&A" },
-                                                        onReady = { convId ->
-                                                            activeTab = HomeTab.CHATS
-                                                            openConversationId = convId
-                                                        }
-                                                    )
-                                                }
-                                            )
+                                        HomeTab.GROUPS -> {
+                                            if (isExpanded) {
+                                                renderConversationSplitPane(true)
+                                            } else {
+                                                renderConversationList(true, false)
+                                            }
                                         }
 
                                         HomeTab.SAVED -> {
@@ -808,7 +835,8 @@ private fun AuthenticatedWorkspace(
                                 subjectTag = subject,
                                 members = members,
                                 onReady = { convId ->
-                                    activeTab = HomeTab.CHATS
+                                    showDirectory = false
+                                    activeTab = HomeTab.GROUPS
                                     openConversationId = convId
                                 }
                             )
@@ -825,7 +853,8 @@ private fun AuthenticatedWorkspace(
                                 myProfile = myProfile,
                                 code = code,
                                 onReady = { convId ->
-                                    activeTab = HomeTab.CHATS
+                                    showDirectory = false
+                                    activeTab = HomeTab.GROUPS
                                     openConversationId = convId
                                 }
                             )

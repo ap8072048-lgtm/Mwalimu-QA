@@ -3,7 +3,9 @@ package com.example.model
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class UserRole(val key: String, val label: String) {
@@ -168,6 +170,7 @@ data class Conversation(
     val participantUids: List<String> = emptyList(),
     val participantNames: Map<String, String> = emptyMap(),
     val participantRoles: Map<String, String> = emptyMap(),
+    @get:PropertyName("isGroup")
     val isGroup: Boolean = false,
     val groupName: String = "",
     val groupDescription: String = "",
@@ -246,6 +249,15 @@ data class Conversation(
             return (1..6).map { chars.random() }.joinToString("")
         }
     }
+}
+
+fun DocumentSnapshot.toConversation(): Conversation? {
+    val conv = toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        ?: return null
+    val resolvedIsGroup = getBoolean("isGroup") == true ||
+        getBoolean("group") == true ||
+        !getString("groupName").isNullOrBlank()
+    return if (resolvedIsGroup != conv.isGroup) conv.copy(isGroup = resolvedIsGroup) else conv
 }
 
 @Keep

@@ -7,7 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 data class AppStrings(
     // Nav
     val navChats: String,
-    val navPeople: String,
+    val navGroups: String,
     val navSaved: String,
     val navProfile: String,
     // Roles
@@ -41,6 +41,10 @@ data class AppStrings(
     val lastSeenPrefix: String,
     // Chats & Search
     val searchChatsHint: String,
+    val searchGroupsHint: String,
+    val groupsSubtitle: String,
+    val noGroupsTitle: String,
+    val noGroupsSubtitle: String,
     val searchMessagesHint: String,
     val searchPeopleHint: String,
     val searchSavedHint: String,
@@ -204,7 +208,7 @@ data class AppStrings(
 
 val EnglishStrings = AppStrings(
     navChats = "Chats",
-    navPeople = "Directory",
+    navGroups = "Groups",
     navSaved = "Saved Notes",
     navProfile = "Profile",
     roleLearner = "Learner",
@@ -233,7 +237,11 @@ val EnglishStrings = AppStrings(
     onlineNow = "Online",
     typingLabel = "typing…",
     lastSeenPrefix = "Last seen",
-    searchChatsHint = "Search Q&A chats or study groups…",
+    searchChatsHint = "Search chats or groups…",
+    searchGroupsHint = "Search study groups…",
+    groupsSubtitle = "Study groups & revision rooms",
+    noGroupsTitle = "No study groups yet",
+    noGroupsSubtitle = "Create a group or join one with an invite code to study together.",
     searchMessagesHint = "Search messages…",
     searchPeopleHint = "Search students, tutors, or subjects…",
     searchSavedHint = "Search saved notes…",
