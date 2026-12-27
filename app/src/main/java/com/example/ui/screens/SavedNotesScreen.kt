@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,9 +23,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -128,7 +132,7 @@ fun SavedNotesScreen(
     var fileActionItem by remember { mutableStateOf<BookmarkItem?>(null) }
     var previewDocTarget by remember { mutableStateOf<Pair<File, BookmarkItem>?>(null) }
     var pendingSaveFile by remember { mutableStateOf<File?>(null) }
-    val repository = remember(context) { ChatRepository(context.applicationContext) }
+    val repositoryLazy = remember(context) { lazy { ChatRepository(context.applicationContext) } }
 
     val allNotes = (bookmarksState as? UiState.Success)?.data.orEmpty()
     val exportText = remember(allNotes) { buildStudySheetText(allNotes) }
@@ -144,7 +148,7 @@ fun SavedNotesScreen(
                         messageId = bm.messageId,
                         fileName = name,
                         inlineBase64 = bm.fileData,
-                        chunkLoader = { repository.loadFileChunks(bm.conversationId, bm.messageId) }
+                        chunkLoader = { repositoryLazy.value.loadFileChunks(bm.conversationId, bm.messageId) }
                     )
                 }
             }
@@ -175,7 +179,7 @@ fun SavedNotesScreen(
                 messageId = bm.messageId,
                 fileName = name,
                 inlineBase64 = bm.fileData,
-                chunkLoader = { repository.loadFileChunks(bm.conversationId, bm.messageId) }
+                chunkLoader = { repositoryLazy.value.loadFileChunks(bm.conversationId, bm.messageId) }
             )
             loadingDocId = null
             res
@@ -211,9 +215,13 @@ fun SavedNotesScreen(
         listOf(ChatFilter.ALL, ChatFilter.PHOTOS, ChatFilter.VOICE, ChatFilter.FILES, ChatFilter.POLLS, ChatFilter.TEXT)
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 960.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
@@ -377,13 +385,21 @@ fun SavedNotesScreen(
                         }
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .widthIn(max = 960.dp)
+                            .fillMaxSize()
                     ) {
-                        items(filtered, key = { it.id }) { bm ->
-                            SavedBookmarkCard(
+                        val cols = if (maxWidth >= 680.dp) 2 else 1
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(cols),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(filtered, key = { it.id }) { bm ->
+                                SavedBookmarkCard(
                                 item = bm,
                                 isPlaying = activeAudioId == bm.id && isAudioPlaying,
                                 progress = if (activeAudioId == bm.id) audioProgress else 0f,
@@ -440,6 +456,7 @@ fun SavedNotesScreen(
                                 }
                             )
                         }
+                    }
                     }
                 }
             }
@@ -593,13 +610,14 @@ private fun SavedBookmarkCard(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 ) {
                     Text(
                         text = item.senderName,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (item.subjectTag.isNotBlank()) SubjectTagPill(item.subjectTag)
                 }

@@ -7,9 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -140,7 +142,9 @@ fun ProfileSetupScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 RoleOptionCard(
@@ -150,7 +154,7 @@ fun ProfileSetupScreen(
                     selected = selectedRole == UserRole.LEARNER,
                     onClick = { selectedRole = UserRole.LEARNER },
                     testTag = "role_select_learner",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 RoleOptionCard(
                     role = UserRole.TUTOR,
@@ -159,7 +163,7 @@ fun ProfileSetupScreen(
                     selected = selectedRole == UserRole.TUTOR,
                     onClick = { selectedRole = UserRole.TUTOR },
                     testTag = "role_select_tutor",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
 

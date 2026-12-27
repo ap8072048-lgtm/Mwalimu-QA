@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -246,13 +248,13 @@ fun ChatScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) viewModel.attachImage(context, uri)
+        if (uri != null) viewModel.attachAndSendImage(context, uri, senderName)
     }
 
     val legacyPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) viewModel.attachImage(context, uri)
+        if (uri != null) viewModel.attachAndSendImage(context, uri, senderName)
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -269,7 +271,7 @@ fun ChatScreen(
         if (destUri != null && src != null) {
             scope.launch {
                 MediaCodecHelper.copyFileToUri(context, src, destUri)
-                    .onSuccess { viewModel.showMessage("Saved to device") }
+                    .onSuccess { viewModel.showMessage(strings.savedToDeviceLabel) }
                     .onFailure { err -> viewModel.showMessage(err.localizedMessage ?: "Could not save document.") }
             }
         }
@@ -280,7 +282,7 @@ fun ChatScreen(
     ) { success ->
         val uri = pendingCameraUriString?.let(Uri::parse)
         pendingCameraUriString = null
-        if (success && uri != null) viewModel.attachImage(context, uri)
+        if (success && uri != null) viewModel.attachAndSendImage(context, uri, senderName)
     }
 
     val launchCamera: () -> Unit = {
@@ -472,17 +474,20 @@ fun ChatScreen(
                     onBack()
                 })
             },
+            embeddedInSplitPane = !showBackButton,
             onBack = { showChatInfo = false }
         )
     } else {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     if (selectionMode) {
                         TopAppBar(
+                            windowInsets = if (showBackButton) TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0),
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -524,6 +529,7 @@ fun ChatScreen(
                         )
                     } else {
                         TopAppBar(
+                            windowInsets = if (showBackButton) TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0),
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 titleContentColor = MaterialTheme.colorScheme.onSurface
@@ -846,7 +852,9 @@ fun ChatScreen(
                 if (isBlocked) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .let { if (showBackButton) it.navigationBarsPadding() else it }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -873,6 +881,7 @@ fun ChatScreen(
                         isPreparingMedia = isPreparingMedia,
                         isSending = isSending,
                         recording = recording,
+                        applyNavigationBarPadding = showBackButton,
                         onTextChanged = { text ->
                             viewModel.onComposerChanged(text)
                             if (editingMessage == null) {
@@ -1168,7 +1177,7 @@ fun ChatScreen(
             sourceBitmap = bmp,
             onSave = { flattened ->
                 markupBitmap = null
-                viewModel.attachAnnotatedBitmap(flattened)
+                viewModel.sendAnnotatedBitmap(flattened, senderName)
             },
             onDismiss = { markupBitmap = null }
         )

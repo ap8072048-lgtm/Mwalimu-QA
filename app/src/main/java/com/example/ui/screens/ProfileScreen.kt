@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.BlockedUser
 import com.example.model.UserProfile
@@ -202,43 +204,76 @@ fun ProfileScreen(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
 
-                        Row(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Language,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = strings.languageSetting,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            val narrowLang = maxWidth < 340.dp
+                            val languageSelector: @Composable (Modifier) -> Unit = { segMod ->
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = segMod.testTag("language_segmented_row")
+                                ) {
+                                    AppLanguage.entries.forEachIndexed { index, option ->
+                                        SegmentedButton(
+                                            selected = language == option,
+                                            onClick = { onLanguageChanged(option) },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = AppLanguage.entries.size
+                                            ),
+                                            label = { Text(option.shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            modifier = Modifier.testTag("language_option_${option.code}")
+                                        )
+                                    }
+                                }
                             }
-                            SingleChoiceSegmentedButtonRow(
-                                modifier = Modifier.testTag("language_segmented_row")
-                            ) {
-                                AppLanguage.entries.forEachIndexed { index, option ->
-                                    SegmentedButton(
-                                        selected = language == option,
-                                        onClick = { onLanguageChanged(option) },
-                                        shape = SegmentedButtonDefaults.itemShape(
-                                            index = index,
-                                            count = AppLanguage.entries.size
-                                        ),
-                                        label = { Text(option.shortLabel) },
-                                        modifier = Modifier.testTag("language_option_${option.code}")
-                                    )
+                            if (narrowLang) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Language,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Text(
+                                            text = strings.languageSetting,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    languageSelector(Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Language,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Text(
+                                            text = strings.languageSetting,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    languageSelector(Modifier)
                                 }
                             }
                         }
@@ -286,7 +321,7 @@ fun ProfileScreen(
                                             index = index,
                                             count = ThemeMode.entries.size
                                         ),
-                                        label = { Text(mode.label, maxLines = 1) },
+                                        label = { Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.testTag("theme_option_${mode.key}")
                                     )
                                 }
@@ -325,7 +360,7 @@ fun ProfileScreen(
                                             index = index,
                                             count = ChatFontSize.entries.size
                                         ),
-                                        label = { Text(size.label, maxLines = 1) },
+                                        label = { Text(size.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.testTag("font_size_option_${size.key}")
                                     )
                                 }
@@ -490,13 +525,15 @@ fun ProfileScreen(
                                     text = blocked.blockedName.ifBlank { "User" },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
                                     onClick = { onUnblockUser(blocked.blockedUid.ifBlank { blocked.id }) },
                                     modifier = Modifier.testTag("unblock_user_${blocked.blockedUid}")
                                 ) {
-                                    Text(strings.unblockUser)
+                                    Text(strings.unblockUser, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

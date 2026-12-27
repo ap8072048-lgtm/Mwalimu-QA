@@ -8,17 +8,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -63,11 +69,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -115,7 +123,7 @@ import com.example.ui.i18n.LocalAppStrings
 
 private val URL_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatInfoScreen(
     conversation: Conversation,
@@ -140,6 +148,7 @@ fun ChatInfoScreen(
     onRegenerateInvite: () -> Unit = {},
     onRevokeInvite: () -> Unit = {},
     onLeaveGroup: () -> Unit = {},
+    embeddedInSplitPane: Boolean = false,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -199,8 +208,10 @@ fun ChatInfoScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (embeddedInSplitPane) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
+                windowInsets = if (embeddedInSplitPane) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
                 title = { Text(strings.chatInfo) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("chat_info_back_button")) {
@@ -220,12 +231,19 @@ fun ChatInfoScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = 32.dp)
+            contentAlignment = Alignment.TopCenter
         ) {
+            val photoCols = if (maxWidth >= 560.dp) 4 else 3
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
             item {
                 Column(
                     modifier = Modifier
@@ -326,14 +344,17 @@ fun ChatInfoScreen(
                                     }
                                 }
                                 if (isAdmin) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         TextButton(
                                             onClick = onRegenerateInvite,
                                             modifier = Modifier.testTag("regenerate_invite_button")
                                         ) {
                                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(strings.regenerateCode)
+                                            Text(strings.regenerateCode, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         TextButton(
                                             onClick = onRevokeInvite,
@@ -341,7 +362,7 @@ fun ChatInfoScreen(
                                         ) {
                                             Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(strings.revokeCode, color = MaterialTheme.colorScheme.error)
+                                            Text(strings.revokeCode, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -430,13 +451,18 @@ fun ChatInfoScreen(
                             modifier = Modifier.weight(1f).clickable(onClick = onReport)
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Rounded.Report, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(strings.reportUser, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = strings.reportUser,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                         Surface(
@@ -445,16 +471,18 @@ fun ChatInfoScreen(
                             modifier = Modifier.weight(1f).clickable(onClick = onToggleBlock)
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    if (isBlocked) strings.unblockUser else strings.blockUser,
+                                    text = if (isBlocked) strings.unblockUser else strings.blockUser,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -513,7 +541,7 @@ fun ChatInfoScreen(
                             }
                         }
                     } else {
-                        val rows = photos.chunked(3)
+                        val rows = photos.chunked(photoCols)
                         items(rows) { rowPhotos ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
@@ -541,7 +569,7 @@ fun ChatInfoScreen(
                                         }
                                     }
                                 }
-                                repeat(3 - rowPhotos.size) {
+                                repeat(photoCols - rowPhotos.size) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
@@ -860,6 +888,7 @@ fun ChatInfoScreen(
                 }
             }
         }
+        }
     }
 
     if (showAddMemberDialog) {
@@ -871,7 +900,7 @@ fun ChatInfoScreen(
                 if (candidates.isEmpty()) {
                     Text("Everyone from the directory is already in this group.")
                 } else {
-                    LazyColumn {
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
                         items(candidates, key = { it.uid }) { user ->
                             Row(
                                 modifier = Modifier
@@ -970,7 +999,22 @@ fun ChatInfoScreen(
     }
 
     fullScreenImage?.let { (bmp, caption) ->
-        FullScreenImageDialog(bitmap = bmp, caption = caption, onDismiss = { fullScreenImage = null })
+        FullScreenImageDialog(
+            bitmap = bmp,
+            caption = caption,
+            onSaveToDevice = {
+                scope.launch {
+                    MediaCodecHelper.saveBitmapToGallery(
+                        context = context.applicationContext,
+                        bitmap = bmp,
+                        nameHint = caption.ifBlank { "Mwalimu_Shared_Photo" }
+                    )
+                        .onSuccess { onCodeCopied(strings.savedToDeviceLabel) }
+                        .onFailure { onCodeCopied(it.localizedMessage ?: "Could not save photo.") }
+                }
+            },
+            onDismiss = { fullScreenImage = null }
+        )
     }
 }
 
@@ -989,13 +1033,14 @@ private fun InfoQuickAction(
     }
     Column(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(icon, contentDescription = label, tint = tint)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

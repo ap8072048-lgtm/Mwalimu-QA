@@ -6,4 +6,10 @@
     <cache-path
         name="shared_docs"
         path="shared_docs/" />
+    <files-path
+        name="persistent_docs"
+        path="shared_docs/" />
+    <files-path
+        name="saved_photos"
+        path="saved_photos/" />
 </paths>

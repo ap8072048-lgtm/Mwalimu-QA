@@ -105,7 +105,8 @@ fun ChatComposerBar(
     onToggleLockRecording: () -> Unit,
     onCancelRecording: () -> Unit,
     onSendRecording: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    applyNavigationBarPadding: Boolean = true
 ) {
     val strings = LocalAppStrings.current
     val fontScale = LocalChatFontScale.current
@@ -116,7 +117,7 @@ fun ChatComposerBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .let { if (applyNavigationBarPadding) it.navigationBarsPadding() else it }
             .imePadding(),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
@@ -277,7 +278,12 @@ fun ChatComposerBar(
                             ) {
                                 Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(strings.markupPhoto, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = strings.markupPhoto,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                         IconButton(
@@ -519,13 +525,15 @@ private fun VoiceRecordingRow(
             Text(
                 text = com.example.data.formatDuration(recording.elapsedSec),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
             if (recording.isPaused) {
                 Text(
                     text = strings.recordingPaused,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1
                 )
             }
         }

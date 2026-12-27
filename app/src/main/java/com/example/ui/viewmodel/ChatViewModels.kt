@@ -635,25 +635,47 @@ class ConversationViewModel(
     fun cancelReplying() { _replyingToMessage.value = null }
     fun clearPendingImage() { _pendingImage.value = null }
 
-    fun attachImage(context: Context, uri: Uri) {
+    fun attachAndSendImage(context: Context, uri: Uri, senderName: String) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: run {
+            _snackbarMessage.value = "Chat is still loading."
+            return
+        }
+        val replying = _replyingToMessage.value
         viewModelScope.launch {
             _editingMessage.value = null
             _isPreparingMedia.value = true
             val result = MediaCodecHelper.encodeImageFromUri(context, uri)
             _isPreparingMedia.value = false
             result
-                .onSuccess { _pendingImage.value = it }
+                .onSuccess { image ->
+                    _isSending.value = true
+                    val res = repository.sendImageMessage(conv, senderName, image, "", replying)
+                    _isSending.value = false
+                    res.onSuccess { _replyingToMessage.value = null }
+                       .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+                }
                 .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to attach photo." }
         }
     }
 
-    fun attachAnnotatedBitmap(bitmap: Bitmap) {
+    fun sendAnnotatedBitmap(bitmap: Bitmap, senderName: String) {
+        val conv = (conversationState.value as? UiState.Success)?.data ?: run {
+            _snackbarMessage.value = "Chat is still loading."
+            return
+        }
+        val replying = _replyingToMessage.value
         viewModelScope.launch {
             _isPreparingMedia.value = true
             val result = MediaCodecHelper.encodeBitmap(bitmap)
             _isPreparingMedia.value = false
             result
-                .onSuccess { _pendingImage.value = it }
+                .onSuccess { image ->
+                    _isSending.value = true
+                    val res = repository.sendImageMessage(conv, senderName, image, "", replying)
+                    _isSending.value = false
+                    res.onSuccess { _replyingToMessage.value = null }
+                       .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+                }
                 .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to save markup." }
         }
     }
@@ -791,20 +813,6 @@ class ConversationViewModel(
                 result
                     .onSuccess {
                         _editingMessage.value = null
-                        _composerText.value = ""
-                        onSent()
-                    }
-                    .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
-            }
-        } else if (image != null) {
-            viewModelScope.launch {
-                _isSending.value = true
-                val result = repository.sendImageMessage(conv, senderName, image, text, replying)
-                _isSending.value = false
-                result
-                    .onSuccess {
-                        _pendingImage.value = null
-                        _replyingToMessage.value = null
                         _composerText.value = ""
                         onSent()
                     }

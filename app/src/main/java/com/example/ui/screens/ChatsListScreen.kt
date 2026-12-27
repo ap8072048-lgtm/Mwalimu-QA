@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Poll
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
@@ -107,7 +109,8 @@ fun ChatsListScreen(
     onToggleMute: (Conversation) -> Unit,
     onToggleArchive: (Conversation) -> Unit,
     onClearChat: (Conversation) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showFindPeopleHeaderAction: Boolean = false
 ) {
     val strings = LocalAppStrings.current
     var actionTarget by remember { mutableStateOf<Conversation?>(null) }
@@ -121,10 +124,14 @@ fun ChatsListScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         // Header
         Column(
             modifier = Modifier
+                .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
@@ -151,6 +158,18 @@ fun ChatsListScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (showFindPeopleHeaderAction) {
+                        IconButton(
+                            onClick = onFindPeopleClick,
+                            modifier = Modifier.testTag("header_find_people_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonSearch,
+                                contentDescription = strings.findPeopleBtn,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     FilledTonalIconButton(
                         onClick = onCreateGroupClick,
                         modifier = Modifier.testTag("new_group_button")
@@ -287,7 +306,9 @@ fun ChatsListScreen(
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,

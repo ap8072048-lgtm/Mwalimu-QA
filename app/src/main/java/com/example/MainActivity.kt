@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Forum
@@ -531,7 +532,7 @@ private fun AuthenticatedWorkspace(
                                 snackbarHost = { SnackbarHost(snackbarHostState) },
                                 contentWindowInsets = WindowInsets.safeDrawing,
                                 floatingActionButton = {
-                                    if (activeTab == HomeTab.CHATS) {
+                                    if (activeTab == HomeTab.CHATS && (!isExpanded || openConversationId == null)) {
                                         ExtendedFloatingActionButton(
                                             onClick = { activeTab = HomeTab.DIRECTORY },
                                             icon = { Icon(Icons.Rounded.AddComment, contentDescription = null) },
@@ -610,6 +611,7 @@ private fun AuthenticatedWorkspace(
                                                         searchQuery = chatSearchQuery,
                                                         selectedFilter = chatFilter,
                                                         selectedConversationId = openConversationId,
+                                                        showFindPeopleHeaderAction = openConversationId != null,
                                                         onSearchChanged = homeViewModel::updateChatSearch,
                                                         onFilterChanged = homeViewModel::updateChatFilter,
                                                         onConversationClick = { openConversationId = it.id },
@@ -802,7 +804,9 @@ private fun AuthenticatedWorkspace(
                             openConversationId = targetConvId
                         },
                         onDismiss = { inAppAlert = null },
-                        modifier = Modifier.align(Alignment.TopCenter)
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .widthIn(max = 520.dp)
                     )
                 }
 

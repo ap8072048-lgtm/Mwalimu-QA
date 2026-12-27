@@ -11,15 +11,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,8 +56,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -91,7 +97,8 @@ fun PhotoMarkupDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .padding(top = 40.dp, bottom = 24.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(vertical = 8.dp)
         ) {
             // Top controls
             Row(
@@ -147,16 +154,17 @@ fun PhotoMarkupDialog(
             // Drawing Canvas over source photo
             val ratio = (sourceBitmap.width.toFloat() / sourceBitmap.height.coerceAtLeast(1).toFloat())
                 .coerceIn(0.55f, 1.8f)
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val containerAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
                 Box(
                     modifier = Modifier
-                        .aspectRatio(ratio)
+                        .aspectRatio(ratio, matchHeightConstraintsFirst = containerAspect > ratio)
                         .clip(RoundedCornerShape(14.dp))
                         .onSizeChanged { canvasSize = it }
                         .pointerInput(selectedColor) {
@@ -201,16 +209,21 @@ fun PhotoMarkupDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     palette.forEach { color ->
                         val isSelected = selectedColor == color
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(color)
                                 .border(
@@ -233,7 +246,11 @@ fun PhotoMarkupDialog(
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(strings.saveMarkup)
+                    Text(
+                        text = strings.saveMarkup,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

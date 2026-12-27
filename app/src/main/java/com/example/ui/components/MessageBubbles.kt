@@ -13,7 +13,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -121,7 +126,7 @@ import kotlin.math.roundToInt
 
 private val URL_LINK_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MessageBubbleItem(
     message: ChatMessage,
@@ -254,64 +259,53 @@ fun MessageBubbleItem(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-                .padding(horizontal = 12.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (selectionMode) Arrangement.Start else {
-                if (isMine) Arrangement.End else Arrangement.Start
-            }
-        ) {
-            if (selectionMode) {
-                Icon(
-                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (isSelected) "Selected" else "Not selected",
-                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 8.dp).size(24.dp)
-                )
-            }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val bubbleMaxWidth = (maxWidth * 0.76f).coerceIn(196.dp, 460.dp)
+            val bubbleMinWidth = if (maxWidth < 340.dp) 88.dp else 104.dp
 
-            if (isMine && !message.deleted && !selectionMode) {
-                IconButton(
-                    onClick = {
-                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleBookmark()
-                    },
-                    modifier = Modifier.testTag("quick_save_${message.id}")
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (selectionMode) Arrangement.Start else {
+                    if (isMine) Arrangement.End else Arrangement.Start
+                }
+            ) {
+                if (selectionMode) {
                     Icon(
-                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
-                        contentDescription = if (isBookmarked) strings.removeNote else strings.saveNote,
-                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(20.dp)
+                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = if (isSelected) "Selected" else "Not selected",
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp).size(24.dp)
                     )
                 }
-            }
 
-            Column(
-                modifier = if (selectionMode) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
-                horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
-            ) {
-                Surface(
-                    color = bubbleColor,
-                    contentColor = contentColor,
-                    shape = bubbleShape,
-                    border = border,
-                    tonalElevation = if (!isMine && !message.deleted) 1.dp else 0.dp,
-                    modifier = Modifier
-                        .widthIn(min = 104.dp, max = 308.dp)
-                        .clip(bubbleShape)
-                        .combinedClickable(
-                            onClick = { if (selectionMode) onToggleSelect() },
-                            onLongClick = {
-                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (selectionMode) onToggleSelect() else onLongPress()
-                            }
-                        )
-                        .testTag("message_bubble_${message.id}")
+
+
+                Column(
+                    modifier = if (selectionMode) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
+                    horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
                 ) {
+                    Surface(
+                        color = bubbleColor,
+                        contentColor = contentColor,
+                        shape = bubbleShape,
+                        border = border,
+                        tonalElevation = if (!isMine && !message.deleted) 1.dp else 0.dp,
+                        modifier = Modifier
+                            .widthIn(min = bubbleMinWidth, max = bubbleMaxWidth)
+                            .clip(bubbleShape)
+                            .combinedClickable(
+                                onClick = { if (selectionMode) onToggleSelect() },
+                                onLongClick = {
+                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (selectionMode) onToggleSelect() else onLongPress()
+                                }
+                            )
+                            .testTag("message_bubble_${message.id}")
+                    ) {
                     Column(
                         modifier = Modifier.padding(
                             horizontal = if (message.parsedType == MessageType.IMAGE && !message.deleted) 6.dp else 12.dp,
@@ -550,7 +544,7 @@ fun MessageBubbleItem(
                             }
                             if (isBookmarked && !message.deleted) {
                                 Icon(
-                                    imageVector = Icons.Rounded.BookmarkRemove,
+                                    imageVector = Icons.Rounded.Bookmark,
                                     contentDescription = "Saved",
                                     tint = metaColor,
                                     modifier = Modifier.size(12.dp)
@@ -599,9 +593,10 @@ fun MessageBubbleItem(
                     val grouped = remember(message.reactions) {
                         message.reactions.values.groupingBy { it }.eachCount()
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.padding(top = 2.dp, start = 6.dp, end = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         grouped.forEach { (emoji, count) ->
                             val iReacted = message.reactions[currentUserId] == emoji
@@ -649,6 +644,7 @@ fun MessageBubbleItem(
                 }
             }
         }
+        }
     }
 }
 
@@ -684,7 +680,7 @@ private fun VoiceMessageContent(
     val inactiveBarColor = if (isMine) contentColor.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
 
     Row(
-        modifier = Modifier.widthIn(min = 216.dp),
+        modifier = Modifier.widthIn(min = 176.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -792,7 +788,7 @@ private fun FileMessageContent(
             color = cardBg,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
-                .widthIn(min = 210.dp)
+                .widthIn(min = 176.dp)
                 .fillMaxWidth()
                 .clickable(onClick = onOpenFile)
                 .testTag("file_message_${message.id}")
@@ -839,7 +835,7 @@ private fun FileMessageContent(
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
-                        val metaText = if (sizeLabel.isNotBlank()) "$sizeLabel · ${strings.openDocument}" else strings.openDocument
+                        val metaText = sizeLabel.ifBlank { "Document" }
                         Text(
                             text = metaText,
                             style = MaterialTheme.typography.labelSmall,
@@ -906,7 +902,7 @@ private fun PollMessageContent(
     val wrongRed = MaterialTheme.colorScheme.error
 
     Column(
-        modifier = Modifier.widthIn(min = 236.dp),
+        modifier = Modifier.widthIn(min = 196.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -1114,11 +1110,12 @@ fun MessageActionsSheet(
                 .padding(bottom = 24.dp)
         ) {
             if (!message.deleted) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     QUICK_REACTIONS.forEach { emoji ->
                         val selected = message.reactions[currentUserId] == emoji
@@ -1131,7 +1128,7 @@ fun MessageActionsSheet(
                             },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(46.dp)
+                                .size(42.dp)
                                 .clickable {
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onDismiss(); onReact(emoji)
@@ -1326,7 +1323,8 @@ fun FullScreenImageDialog(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 44.dp, end = 16.dp),
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, end = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1373,7 +1371,9 @@ fun FullScreenImageDialog(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 32.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
+                        .widthIn(max = 560.dp)
                         .fillMaxWidth()
                 ) {
                     Text(
