@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ChatRepository
+import com.example.data.MwalimuFirestore
 import com.example.data.NotificationHelper
 import com.example.data.VoicePlayer
 import com.example.data.VoiceRecorder
@@ -110,7 +111,6 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -277,7 +277,7 @@ private fun AuthenticatedWorkspace(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                val db = MwalimuFirestore.get(app)
                 HomeViewModel(ChatRepository(db), user.uid)
             }
         }
@@ -894,7 +894,7 @@ private fun ConversationHost(
             factory = viewModelFactory {
                 initializer {
                     val app = checkNotNull(this[APPLICATION_KEY])
-                    val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                    val db = MwalimuFirestore.get(app)
                     ConversationViewModel(
                         repository = ChatRepository(db),
                         currentUserId = currentUserId,

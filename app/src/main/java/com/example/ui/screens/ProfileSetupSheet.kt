@@ -316,7 +316,7 @@ fun ProfileSetupScreen(
                     Spacer(Modifier.width(10.dp))
                 }
                 Text(
-                    text = if (isOnboarding) "Start Using Mwalimu Q&A" else strings.save,
+                    text = if (isOnboarding) "Start Using Mwalimu Q&A Zanzibar" else strings.save,
                     style = MaterialTheme.typography.titleMedium
                 )
             }

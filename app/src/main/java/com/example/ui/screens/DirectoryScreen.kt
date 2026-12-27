@@ -54,7 +54,6 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.LoadingStateView
 import com.example.ui.components.RoleBadge
-import com.example.ui.components.SafeTutoringBanner
 import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatLastSeen
@@ -179,17 +178,11 @@ fun DirectoryScreen(
                 }
 
                 if (directoryState.data.isEmpty()) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SafeTutoringBanner()
-                        EmptyStateView(
-                            icon = Icons.Outlined.Group,
-                            title = strings.findPeopleBtn,
-                            subtitle = strings.noChatsSubtitle
-                        )
-                    }
+                    EmptyStateView(
+                        icon = Icons.Outlined.Group,
+                        title = strings.findPeopleBtn,
+                        subtitle = strings.noChatsSubtitle
+                    )
                 } else if (filtered.isEmpty()) {
                     EmptyStateView(
                         icon = Icons.Rounded.Search,
@@ -212,9 +205,6 @@ fun DirectoryScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item(key = "safety_banner") {
-                            SafeTutoringBanner(modifier = Modifier.padding(bottom = 2.dp))
-                        }
                         items(filtered, key = { it.uid.ifBlank { it.id } }) { person ->
                             DirectoryPersonCard(
                                 profile = person,

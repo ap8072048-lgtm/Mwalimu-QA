@@ -428,11 +428,19 @@ test("Messages support file/PDF attachments and polls/quizzes with participant v
     })
   );
 
-  // Learner can vote on quiz poll
+  // Learner can vote once on quiz poll
   await assertSucceeds(
     learnerDb.collection("conversations").doc(CONV_ID).collection("messages").doc("msg_poll").update({
       pollVotes: { [LEARNER_UID]: 1 },
       updatedAt: pastDate(2000),
+    })
+  );
+
+  // Learner cannot change their poll answer once they have picked
+  await assertFails(
+    learnerDb.collection("conversations").doc(CONV_ID).collection("messages").doc("msg_poll").update({
+      pollVotes: { [LEARNER_UID]: 0 },
+      updatedAt: pastDate(1500),
     })
   );
 

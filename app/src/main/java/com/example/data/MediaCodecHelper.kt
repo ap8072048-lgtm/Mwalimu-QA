@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,6 +10,8 @@ import android.media.MediaRecorder
 import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import android.util.LruCache
@@ -399,9 +402,51 @@ object MediaCodecHelper {
 
     fun sharedDocCacheFile(context: Context, messageId: String, fileName: String): File {
         val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "document.bin" }
-        val dir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
+        val dir = File(context.filesDir, "shared_docs").apply { mkdirs() }
         val safeId = messageId.replace(Regex("[^a-zA-Z0-9_]"), "_")
         return File(dir, "${safeId}_$safeName")
+    }
+
+    private fun legacySharedDocCacheFile(context: Context, messageId: String, fileName: String): File {
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "document.bin" }
+        val dir = File(context.cacheDir, "shared_docs")
+        val safeId = messageId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+        return File(dir, "${safeId}_$safeName")
+    }
+
+    fun isDocCachedOffline(context: Context, messageId: String, fileName: String): Boolean {
+        val persistent = sharedDocCacheFile(context, messageId, fileName)
+        if (persistent.exists() && persistent.length() > 0L) return true
+        val legacy = legacySharedDocCacheFile(context, messageId, fileName)
+        return legacy.exists() && legacy.length() > 0L
+    }
+
+    suspend fun persistEncodedFile(
+        context: Context,
+        messageId: String,
+        encodedFile: EncodedFile
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = sharedDocCacheFile(context, messageId, encodedFile.fileName)
+            if (file.exists() && file.length() > 0L) return@runCatching file
+            val inline = encodedFile.inlineBase64
+            if (!inline.isNullOrBlank()) {
+                file.writeBytes(Base64.decode(inline, Base64.DEFAULT))
+            } else if (encodedFile.chunksBase64.isNotEmpty()) {
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.outputStream().use { out ->
+                    encodedFile.chunksBase64.forEach { chunk ->
+                        out.write(Base64.decode(chunk, Base64.DEFAULT))
+                    }
+                }
+                if (file.exists()) file.delete()
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            }
+            file
+        }
     }
 
     suspend fun writeChunksToCache(
@@ -416,6 +461,13 @@ object MediaCodecHelper {
             if (file.exists() && file.length() > 0L) {
                 return@withContext Result.success(file)
             }
+            val legacy = legacySharedDocCacheFile(context, messageId, fileName)
+            if (legacy.exists() && legacy.length() > 0L) {
+                runCatching { legacy.copyTo(file, overwrite = true) }
+                if (file.exists() && file.length() > 0L) {
+                    return@withContext Result.success(file)
+                }
+            }
             if (!inlineBase64.isNullOrBlank()) {
                 file.writeBytes(Base64.decode(inlineBase64, Base64.DEFAULT))
                 return@withContext Result.success(file)
@@ -423,7 +475,7 @@ object MediaCodecHelper {
             val chunksRes = chunkLoader()
             val chunks = chunksRes.getOrElse { return@withContext Result.failure(it) }
             if (chunks.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("Document data is unavailable."))
+                return@withContext Result.failure(IllegalStateException("Document data is unavailable offline."))
             }
             val tmp = File(file.parentFile, "${file.name}.tmp")
             tmp.outputStream().use { output ->
@@ -439,7 +491,51 @@ object MediaCodecHelper {
             Result.success(file)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to materialize shared file", e)
-            Result.failure(IllegalStateException("Could not download this document."))
+            Result.failure(IllegalStateException("Could not load this document."))
+        }
+    }
+
+    suspend fun saveBitmapToGallery(
+        context: Context,
+        bitmap: Bitmap,
+        nameHint: String = "Mwalimu_Work"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val cleanHint = nameHint.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "Mwalimu_Work" }
+            val fileName = "${cleanHint}_${System.currentTimeMillis()}.jpg"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Mwalimu QA Zanzibar")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext Result.failure(IllegalStateException("Could not create photo file."))
+                resolver.openOutputStream(uri)?.use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                        error("Failed to compress photo.")
+                    }
+                } ?: return@withContext Result.failure(IllegalStateException("Could not write photo."))
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                Result.success(Unit)
+            } else {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                    ?: File(context.filesDir, "saved_photos").apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                outFile.outputStream().use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                        error("Failed to compress photo.")
+                    }
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save photo to device", e)
+            Result.failure(IllegalStateException("Could not save photo to device."))
         }
     }
 
@@ -740,7 +836,15 @@ class VoicePlayer(private val context: Context) {
 
         stop()
         return try {
-            val file = File(context.cacheDir, "mwalimu_play_${messageId.replace(Regex("[^a-zA-Z0-9_]"), "_")}.m4a")
+            val voiceDir = File(context.filesDir, "voice_cache").apply { mkdirs() }
+            val safeFileName = "mwalimu_play_${messageId.replace(Regex("[^a-zA-Z0-9_]"), "_")}.m4a"
+            val file = File(voiceDir, safeFileName)
+            if (!file.exists() || file.length() == 0L) {
+                val legacy = File(context.cacheDir, safeFileName)
+                if (legacy.exists() && legacy.length() > 0L) {
+                    runCatching { legacy.copyTo(file, overwrite = true) }
+                }
+            }
             if (!file.exists() || file.length() == 0L) {
                 val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
                 file.writeBytes(bytes)

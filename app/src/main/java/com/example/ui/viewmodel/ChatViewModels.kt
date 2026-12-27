@@ -540,13 +540,30 @@ class ConversationViewModel(
         _selectedMessageIds.value = emptySet()
     }
 
-    fun bulkSaveSelected() {
+    fun bulkSaveSelected(context: Context? = null) {
         val conv = (conversationState.value as? UiState.Success)?.data ?: return
         val selected = selectedMessages()
         if (selected.isEmpty()) return
         viewModelScope.launch {
             repository.bulkSaveBookmarks(conv, selected)
                 .onSuccess { count ->
+                    if (context != null) {
+                        val appCtx = context.applicationContext
+                        launch(Dispatchers.IO) {
+                            selected.forEach { msg ->
+                                if (!msg.deleted && msg.parsedType == MessageType.FILE) {
+                                    val name = msg.fileName.orEmpty().ifBlank { "document" }
+                                    MediaCodecHelper.writeChunksToCache(
+                                        context = appCtx,
+                                        messageId = msg.id,
+                                        fileName = name,
+                                        inlineBase64 = msg.fileData,
+                                        chunkLoader = { repository.loadFileChunks(conversationId, msg.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     _snackbarMessage.value = "Saved $count ${if (count == 1) "note" else "notes"}"
                     clearSelection()
                 }
@@ -657,10 +674,49 @@ class ConversationViewModel(
                     val res = repository.sendFileMessage(conv, senderName, file, "", replying)
                     _isSending.value = false
                     res
-                        .onSuccess { _replyingToMessage.value = null }
+                        .onSuccess { msgId ->
+                            _replyingToMessage.value = null
+                            val appCtx = context.applicationContext
+                            viewModelScope.launch(Dispatchers.IO) {
+                                MediaCodecHelper.persistEncodedFile(appCtx, msgId, file)
+                            }
+                        }
                         .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
                 }
                 .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not attach file." }
+        }
+    }
+
+    fun cacheInlineDocumentsOffline(context: Context, messages: List<ChatMessage>) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            messages.forEach { msg ->
+                if (!msg.deleted && msg.parsedType == MessageType.FILE && !msg.fileData.isNullOrBlank()) {
+                    val name = msg.fileName.orEmpty().ifBlank { "document" }
+                    if (!MediaCodecHelper.isDocCachedOffline(appCtx, msg.id, name)) {
+                        MediaCodecHelper.writeChunksToCache(
+                            context = appCtx,
+                            messageId = msg.id,
+                            fileName = name,
+                            inlineBase64 = msg.fileData,
+                            chunkLoader = { Result.success(emptyList()) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveImageToDevice(context: Context, bitmap: Bitmap, caption: String = "") {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            MediaCodecHelper.saveBitmapToGallery(
+                context = appCtx,
+                bitmap = bitmap,
+                nameHint = caption.ifBlank { "Mwalimu_Photo" }
+            )
+                .onSuccess { _snackbarMessage.value = "Saved to device" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not save photo to device." }
         }
     }
 
@@ -777,13 +833,25 @@ class ConversationViewModel(
         }
     }
 
-    fun toggleBookmark(message: ChatMessage) {
+    fun toggleBookmark(message: ChatMessage, context: Context? = null) {
         val conv = (conversationState.value as? UiState.Success)?.data ?: return
         val bmId = BookmarkItem.deterministicId(conv.id, message.id)
         val currentlySaved = bookmarksState.value.any { it.id == bmId || (it.conversationId == conv.id && it.messageId == message.id) }
         viewModelScope.launch {
             repository.toggleBookmark(conv, message, currentlySaved)
                 .onSuccess { saved ->
+                    if (saved && context != null && message.parsedType == MessageType.FILE) {
+                        val appCtx = context.applicationContext
+                        launch(Dispatchers.IO) {
+                            MediaCodecHelper.writeChunksToCache(
+                                context = appCtx,
+                                messageId = message.id,
+                                fileName = message.fileName.orEmpty().ifBlank { "document" },
+                                inlineBase64 = message.fileData,
+                                chunkLoader = { repository.loadFileChunks(conversationId, message.id) }
+                            )
+                        }
+                    }
                     _snackbarMessage.value = if (saved) "Saved to Notes" else "Removed from Notes"
                 }
                 .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
@@ -919,7 +987,7 @@ class ConversationViewModel(
     fun submitReport(otherUid: String, otherName: String, reason: String, details: String) {
         viewModelScope.launch {
             repository.submitSafetyReport(otherUid, otherName, conversationId, reason, details)
-                .onSuccess { _snackbarMessage.value = "Report submitted. Thank you for helping keep Mwalimu safe." }
+                .onSuccess { _snackbarMessage.value = "Report submitted. Thank you for helping keep Mwalimu Q&A Zanzibar safe." }
                 .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
         }
     }

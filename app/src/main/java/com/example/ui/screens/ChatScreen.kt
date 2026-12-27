@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
@@ -205,7 +204,7 @@ fun ChatScreen(
     var readReceiptsMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var pendingSaveFile by remember { mutableStateOf<File?>(null) }
     var forwardCandidates by remember { mutableStateOf<List<ChatMessage>?>(null) }
-    var fullScreenImage by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
+    var fullScreenImage by remember { mutableStateOf<Pair<Bitmap, ChatMessage>?>(null) }
     var markupBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showSubjectPicker by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -353,7 +352,11 @@ fun ChatScreen(
             msgMs == null || msgMs > clearedMs
         }
     }
-    val hasPendingWrites = remember(visibleUiMessages) { visibleUiMessages.any { it.pendingSync } }
+
+    // Ensure any shared inline documents are persisted to internal storage for offline access
+    LaunchedEffect(visibleUiMessages) {
+        viewModel.cacheInlineDocumentsOffline(context, visibleUiMessages.map { it.message })
+    }
 
     // Mark conversation read whenever opened or new incoming message arrives
     val incomingCount = remember(visibleUiMessages) {
@@ -500,7 +503,7 @@ fun ChatScreen(
                             },
                             actions = {
                                 IconButton(
-                                    onClick = viewModel::bulkSaveSelected,
+                                    onClick = { viewModel.bulkSaveSelected(context) },
                                     modifier = Modifier.testTag("bulk_save_button")
                                 ) {
                                     Icon(Icons.Outlined.BookmarkAdd, contentDescription = strings.saveNote)
@@ -699,30 +702,6 @@ fun ChatScreen(
                                 }
                             }
                         )
-                    }
-
-                    // Offline / syncing banner
-                    AnimatedVisibility(visible = hasPendingWrites) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.CloudQueue,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = strings.offlineSyncNotice,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
                     }
 
                     // Pinned best answer banner
@@ -1008,8 +987,8 @@ fun ChatScreen(
                                                 searchQuery = searchQuery,
                                                 isActiveSearchMatch = msg.id == activeMatchMessageId,
                                                 playback = playback,
-                                                onImageClick = { bitmap, caption ->
-                                                    fullScreenImage = bitmap to caption
+                                                onImageClick = { bitmap, _ ->
+                                                    fullScreenImage = bitmap to msg
                                                 },
                                                 isFileLoading = isLoadingFileMessageId == msg.id,
                                                 onOpenFile = {
@@ -1025,6 +1004,7 @@ fun ChatScreen(
                                                 onSwipeReply = { viewModel.startReplying(msg) },
                                                 onReactionTap = { emoji -> viewModel.toggleReaction(msg, emoji) },
                                                 onToggleSelect = { viewModel.toggleSelection(msg.id) },
+                                                onToggleBookmark = { viewModel.toggleBookmark(msg, context) },
                                                 onLongPress = { selectedMessageForActions = msg }
                                             )
                                         }
@@ -1101,7 +1081,7 @@ fun ChatScreen(
             onTogglePin = {
                 viewModel.pinOrUnpinMessage(if (conversation?.pinnedMessageId == msg.id) null else msg)
             },
-            onToggleBookmark = { viewModel.toggleBookmark(msg) },
+            onToggleBookmark = { viewModel.toggleBookmark(msg, context) },
             onEdit = { viewModel.startEditing(msg) },
             onCopy = {
                 clipboard.setText(AnnotatedString(msg.text))
@@ -1171,8 +1151,16 @@ fun ChatScreen(
         )
     }
 
-    fullScreenImage?.let { (bitmap, caption) ->
-        FullScreenImageDialog(bitmap = bitmap, caption = caption, onDismiss = { fullScreenImage = null })
+    fullScreenImage?.let { (bitmap, msg) ->
+        val bmId = BookmarkItem.deterministicId(viewModel.conversationId, msg.id)
+        FullScreenImageDialog(
+            bitmap = bitmap,
+            caption = msg.text,
+            isBookmarked = bmId in bookmarkedSet,
+            onToggleBookmark = { viewModel.toggleBookmark(msg, context) },
+            onSaveToDevice = { viewModel.saveImageToDevice(context, bitmap, msg.text) },
+            onDismiss = { fullScreenImage = null }
+        )
     }
 
     markupBitmap?.let { bmp ->

@@ -34,18 +34,23 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -55,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,24 +77,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ChatRepository
 import com.example.data.MediaCodecHelper
 import com.example.data.VoicePlayer
 import com.example.data.formatDuration
+import com.example.data.formatFileSize
 import com.example.model.BookmarkItem
 import com.example.model.ChatFilter
 import com.example.model.MessageType
 import com.example.model.UiState
+import com.example.ui.components.DocumentPreviewDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.FullScreenImageDialog
 import com.example.ui.components.LoadingStateView
 import com.example.ui.components.SubjectTagPill
+import com.example.ui.components.canPreviewDocumentInApp
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun SavedNotesScreen(
@@ -112,9 +124,65 @@ fun SavedNotesScreen(
     var pollJob by remember { mutableStateOf<Job?>(null) }
     var fullScreenImage by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
     var showExportMenu by remember { mutableStateOf(false) }
+    var loadingDocId by remember { mutableStateOf<String?>(null) }
+    var fileActionItem by remember { mutableStateOf<BookmarkItem?>(null) }
+    var previewDocTarget by remember { mutableStateOf<Pair<File, BookmarkItem>?>(null) }
+    var pendingSaveFile by remember { mutableStateOf<File?>(null) }
+    val repository = remember(context) { ChatRepository(context.applicationContext) }
 
     val allNotes = (bookmarksState as? UiState.Success)?.data.orEmpty()
     val exportText = remember(allNotes) { buildStudySheetText(allNotes) }
+
+    // Pre-cache saved documents persistently on disk so they are available offline
+    LaunchedEffect(allNotes) {
+        scope.launch(Dispatchers.IO) {
+            allNotes.filter { it.parsedType == MessageType.FILE }.forEach { bm ->
+                val name = bm.fileName?.ifBlank { bm.text } ?: bm.text.ifBlank { "document" }
+                if (!MediaCodecHelper.isDocCachedOffline(context, bm.messageId, name)) {
+                    MediaCodecHelper.writeChunksToCache(
+                        context = context,
+                        messageId = bm.messageId,
+                        fileName = name,
+                        inlineBase64 = bm.fileData,
+                        chunkLoader = { repository.loadFileChunks(bm.conversationId, bm.messageId) }
+                    )
+                }
+            }
+        }
+    }
+
+    val saveDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri ->
+        val src = pendingSaveFile
+        pendingSaveFile = null
+        if (destUri != null && src != null) {
+            scope.launch {
+                MediaCodecHelper.copyFileToUri(context, src, destUri)
+                    .onSuccess { onShowError(strings.savedToDeviceLabel) }
+                    .onFailure { onShowError(it.localizedMessage ?: "Could not save document.") }
+            }
+        }
+    }
+
+    fun prepareSavedDocument(bm: BookmarkItem, onReady: (File) -> Unit) {
+        if (loadingDocId != null) return
+        val name = bm.fileName?.ifBlank { bm.text } ?: bm.text.ifBlank { "document" }
+        scope.launch {
+            loadingDocId = bm.id
+            val res = MediaCodecHelper.writeChunksToCache(
+                context = context,
+                messageId = bm.messageId,
+                fileName = name,
+                inlineBase64 = bm.fileData,
+                chunkLoader = { repository.loadFileChunks(bm.conversationId, bm.messageId) }
+            )
+            loadingDocId = null
+            res
+                .onSuccess(onReady)
+                .onFailure { onShowError(it.localizedMessage ?: "Document is unavailable offline.") }
+        }
+    }
 
     val saveTxtLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
@@ -189,7 +257,7 @@ fun SavedNotesScreen(
                                     showExportMenu = false
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Mwalimu Q&A Study Notes")
+                                        putExtra(Intent.EXTRA_SUBJECT, "Mwalimu Q&A Zanzibar Study Notes")
                                         putExtra(Intent.EXTRA_TEXT, exportText)
                                     }
                                     runCatching {
@@ -319,7 +387,9 @@ fun SavedNotesScreen(
                                 item = bm,
                                 isPlaying = activeAudioId == bm.id && isAudioPlaying,
                                 progress = if (activeAudioId == bm.id) audioProgress else 0f,
+                                isFileLoading = loadingDocId == bm.id,
                                 onImageClick = { bitmap -> fullScreenImage = bitmap to bm.text },
+                                onFileClick = { fileActionItem = bm },
                                 onToggleVoice = {
                                     val audio = bm.audioData ?: return@SavedBookmarkCard
                                     val playing = player.playOrToggle(
@@ -377,7 +447,120 @@ fun SavedNotesScreen(
     }
 
     fullScreenImage?.let { (bitmap, caption) ->
-        FullScreenImageDialog(bitmap = bitmap, caption = caption, onDismiss = { fullScreenImage = null })
+        FullScreenImageDialog(
+            bitmap = bitmap,
+            caption = caption,
+            onSaveToDevice = {
+                scope.launch {
+                    MediaCodecHelper.saveBitmapToGallery(
+                        context = context.applicationContext,
+                        bitmap = bitmap,
+                        nameHint = caption.ifBlank { "Mwalimu_Saved_Photo" }
+                    )
+                        .onSuccess { onShowError(strings.savedToDeviceLabel) }
+                        .onFailure { onShowError(it.localizedMessage ?: "Could not save photo.") }
+                }
+            },
+            onDismiss = { fullScreenImage = null }
+        )
+    }
+
+    fileActionItem?.let { bm ->
+        val fileName = bm.fileName?.ifBlank { bm.text } ?: bm.text.ifBlank { "document" }
+        val sizeText = bm.fileSizeBytes?.takeIf { it > 0L }?.let(::formatFileSize).orEmpty()
+        AlertDialog(
+            onDismissRequest = { fileActionItem = null },
+            title = {
+                Text(
+                    text = fileName,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (sizeText.isNotBlank()) {
+                        Text(
+                            text = sizeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    if (canPreviewDocumentInApp(fileName, bm.fileMimeType)) {
+                        ListItem(
+                            headlineContent = { Text(strings.previewFileAction) },
+                            leadingContent = {
+                                Icon(Icons.Rounded.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            },
+                            modifier = Modifier.clickable {
+                                fileActionItem = null
+                                prepareSavedDocument(bm) { file -> previewDocTarget = file to bm }
+                            }
+                        )
+                    }
+                    ListItem(
+                        headlineContent = { Text(strings.openFileAction) },
+                        leadingContent = { Icon(Icons.Rounded.OpenInNew, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            fileActionItem = null
+                            prepareSavedDocument(bm) { file ->
+                                MediaCodecHelper.openCachedFile(context, file, fileName, bm.fileMimeType)
+                                    .onFailure { onShowError(it.localizedMessage ?: "Could not open file.") }
+                            }
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(strings.saveFileAction) },
+                        leadingContent = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            fileActionItem = null
+                            prepareSavedDocument(bm) { file ->
+                                pendingSaveFile = file
+                                saveDocumentLauncher.launch(fileName)
+                            }
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text(strings.shareFileAction) },
+                        leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            fileActionItem = null
+                            prepareSavedDocument(bm) { file ->
+                                MediaCodecHelper.shareCachedFile(context, file, fileName, bm.fileMimeType)
+                                    .onFailure { onShowError(it.localizedMessage ?: "Could not share file.") }
+                            }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { fileActionItem = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    previewDocTarget?.let { (file, bm) ->
+        val fileName = bm.fileName?.ifBlank { bm.text } ?: bm.text.ifBlank { "document" }
+        DocumentPreviewDialog(
+            file = file,
+            fileName = fileName,
+            mimeType = bm.fileMimeType,
+            fileSizeBytes = bm.fileSizeBytes,
+            onOpenExternal = {
+                MediaCodecHelper.openCachedFile(context, file, fileName, bm.fileMimeType)
+                    .onFailure { onShowError(it.localizedMessage ?: "Could not open file.") }
+            },
+            onSave = {
+                pendingSaveFile = file
+                saveDocumentLauncher.launch(fileName)
+            },
+            onShare = {
+                MediaCodecHelper.shareCachedFile(context, file, fileName, bm.fileMimeType)
+                    .onFailure { onShowError(it.localizedMessage ?: "Could not share file.") }
+            },
+            onDismiss = { previewDocTarget = null }
+        )
     }
 }
 
@@ -386,11 +569,14 @@ private fun SavedBookmarkCard(
     item: BookmarkItem,
     isPlaying: Boolean,
     progress: Float,
+    isFileLoading: Boolean,
     onImageClick: (Bitmap) -> Unit,
+    onFileClick: () -> Unit,
     onToggleVoice: () -> Unit,
     onOpenChat: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -496,11 +682,18 @@ private fun SavedBookmarkCard(
                     }
                 }
                 MessageType.FILE -> {
+                    val fileName = item.fileName?.ifBlank { item.text } ?: item.text.ifBlank { "Shared document" }
+                    val sizeLabel = item.fileSizeBytes?.takeIf { it > 0L }?.let(::formatFileSize).orEmpty()
+                    val offlineReady = remember(item.id, item.fileData, fileName) {
+                        !item.fileData.isNullOrBlank() ||
+                            MediaCodecHelper.isDocCachedOffline(context, item.messageId, fileName)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .clickable(onClick = onFileClick)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -510,11 +703,53 @@ private fun SavedBookmarkCard(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
-                        Text(
-                            text = item.text.ifBlank { "Shared document" },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = fileName,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (sizeLabel.isNotBlank()) {
+                                    Text(
+                                        text = sizeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (offlineReady) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OfflinePin,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = strings.savedOfflineBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        if (isFileLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = strings.openDocument,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 MessageType.POLL -> {
@@ -567,8 +802,8 @@ private fun SavedBookmarkCard(
 }
 
 private fun buildStudySheetText(notes: List<BookmarkItem>): String = buildString {
-    appendLine("Mwalimu Q&A — Saved Study Notes")
-    appendLine("================================")
+    appendLine("Mwalimu Q&A Zanzibar — Saved Study Notes")
+    appendLine("=========================================")
     appendLine()
     notes.forEachIndexed { idx, bm ->
         val header = buildString {

@@ -86,6 +86,10 @@ service cloud.firestore {
         (!('audioData' in data) || (data.audioData is string && data.audioData.size() >= 1 && data.audioData.size() <= 450000)) &&
         (!('audioDurationSec' in data) || (data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 120)) &&
         (!('waveform' in data) || (data.waveform is list && data.waveform.size() <= 40 && (data.waveform.size() == 0 || data.waveform[0] is int))) &&
+        (!('fileData' in data) || (data.fileData is string && data.fileData.size() >= 1 && data.fileData.size() <= 450000)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140)) &&
+        (!('fileMimeType' in data) || (data.fileMimeType is string && data.fileMimeType.size() <= 120)) &&
+        (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 5242880)) &&
         isValidTimestamp(data.createdAt);
     }
 
@@ -249,7 +253,8 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'userId', 'conversationId', 'messageId', 'otherUserName', 'subjectTag',
             'senderName', 'messageType', 'text', 'imageData', 'audioData',
-            'audioDurationSec', 'waveform', 'createdAt'
+            'audioDurationSec', 'waveform', 'fileData', 'fileName', 'fileMimeType',
+            'fileSizeBytes', 'createdAt'
           ]) &&
           isValidBookmark(incoming());
 
@@ -488,12 +493,13 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) &&
               (!('reactions' in incoming()) || (incoming().reactions is map && incoming().reactions.size() <= 50))
             ) ||
-            // Action 4: Any conversation member votes on a non-deleted poll/quiz message
+            // Action 4: Any conversation member votes once on a non-deleted poll/quiz message
             (
               existing().messageType == 'poll' &&
               existing().deleted == false &&
               incoming().deleted == false &&
               incoming().diff(existing()).affectedKeys().hasOnly(['pollVotes', 'updatedAt']) &&
+              (!('pollVotes' in existing()) || !(request.auth.uid in existing().pollVotes)) &&
               (!('pollVotes' in incoming()) || (incoming().pollVotes is map && incoming().pollVotes.size() <= 50))
             )
           );

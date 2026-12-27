@@ -1,5 +1,5 @@
 {
-  "name": "Mwalimu Q&A",
+  "name": "Mwalimu Q&A Zanzibar",
   "description": "Instant messenger app for tutors and learners in Zanzibar with photo sharing, voice messages, message editing, deletion, and chat history search.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

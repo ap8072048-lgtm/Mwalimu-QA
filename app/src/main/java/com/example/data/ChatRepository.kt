@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.example.model.BlockedUser
 import com.example.model.BookmarkItem
 import com.example.model.ChatMessage
@@ -13,6 +12,7 @@ import com.example.model.MessageUiItem
 import com.example.model.PrivateUserInfo
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -23,6 +23,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -32,20 +33,36 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ChatRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(MwalimuFirestore.get(context))
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("Please sign in with Google to continue.")
+
+    private suspend fun awaitQueueSafe(
+        task: Task<Void>,
+        path: String,
+        op: OperationType
+    ) {
+        val online = runCatching { MwalimuFirestore.isOnline(db.app.applicationContext) }.getOrDefault(true)
+        if (!online) {
+            task.addOnFailureListener { err -> handleFirestoreError(err, op, path) }
+            return
+        }
+        val completed = withTimeoutOrNull(1500L) {
+            task.await()
+            true
+        }
+        if (completed == null) {
+            task.addOnFailureListener { err -> handleFirestoreError(err, op, path) }
+        }
+    }
 
     // --- User Profiles ---
 
@@ -207,13 +224,17 @@ class ChatRepository(
             val uid = requireUserId()
             val ref = db.collection("users").document(uid)
             path = ref.path
-            ref.update(
-                mapOf(
-                    "availableNow" to availableNow,
-                    "lastSeenAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                ref.update(
+                    mapOf(
+                        "availableNow" to availableNow,
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -226,12 +247,13 @@ class ChatRepository(
     suspend fun updateLastSeen() {
         try {
             val uid = auth.currentUser?.uid ?: return
+            if (!MwalimuFirestore.isOnline(db.app.applicationContext)) return
             db.collection("users").document(uid).update(
                 mapOf(
                     "lastSeenAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
         } catch (_: Exception) {
             // Presence heartbeat is best-effort
         }
@@ -358,7 +380,7 @@ class ChatRepository(
             path = ref.path
 
             if (isCurrentlyBookmarked) {
-                ref.delete().await()
+                awaitQueueSafe(ref.delete(), path, OperationType.DELETE)
                 Result.success(false)
             } else {
                 writeBookmark(ref, uid, conversation, message)
@@ -419,10 +441,14 @@ class ChatRepository(
             "audioData" to message.audioData,
             "audioDurationSec" to message.audioDurationSec,
             "waveform" to message.waveform.takeIf { it.isNotEmpty() },
+            "fileData" to message.fileData?.takeIf { it.length in 1..450_000 },
+            "fileName" to message.fileName?.trim()?.take(140)?.takeIf { it.isNotEmpty() },
+            "fileMimeType" to message.fileMimeType?.trim()?.take(120),
+            "fileSizeBytes" to message.fileSizeBytes?.coerceIn(0L, 5_242_880L),
             "createdAt" to FieldValue.serverTimestamp()
         )
         @Suppress("UNCHECKED_CAST")
-        ref.set(raw.filterValues { it != null } as Map<String, Any>).await()
+        awaitQueueSafe(ref.set(raw.filterValues { it != null } as Map<String, Any>), ref.path, OperationType.WRITE)
     }
 
     suspend fun removeBookmark(bookmarkId: String): Result<Unit> {
@@ -431,7 +457,7 @@ class ChatRepository(
             val uid = requireUserId()
             val ref = db.collection("users").document(uid).collection("bookmarks").document(bookmarkId)
             path = ref.path
-            ref.delete().await()
+            awaitQueueSafe(ref.delete(), path, OperationType.DELETE)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -555,7 +581,19 @@ class ChatRepository(
             val convId = Conversation.deterministicId(uid, otherUid)
             val docRef = db.collection("conversations").document(convId)
             path = docRef.path
-            val existing = docRef.get().await()
+            val online = runCatching { MwalimuFirestore.isOnline(db.app.applicationContext) }.getOrDefault(true)
+            val existing: DocumentSnapshot? = if (online) {
+                try {
+                    withTimeoutOrNull(2500L) { docRef.get().await() }
+                        ?: runCatching { docRef.get(Source.CACHE).await() }.getOrNull()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                        runCatching { docRef.get(Source.CACHE).await() }.getOrNull()
+                    } else throw e
+                }
+            } else {
+                runCatching { docRef.get(Source.CACHE).await() }.getOrNull()
+            }
             val cleanSubject = subjectTag.trim().take(40)
 
             val namesMap = mapOf(
@@ -567,7 +605,7 @@ class ChatRepository(
                 otherUid to otherProfile.parsedRole.key
             )
 
-            if (!existing.exists()) {
+            if (existing == null || !existing.exists()) {
                 val payload = mapOf(
                     "participantUids" to listOf(uid, otherUid).sorted(),
                     "participantNames" to namesMap,
@@ -585,7 +623,7 @@ class ChatRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(payload).await()
+                awaitQueueSafe(docRef.set(payload), path, OperationType.CREATE)
             } else {
                 val existingSubject = existing.getString("subjectTag").orEmpty()
                 val shouldUpdateSubject = cleanSubject.isNotEmpty() && (overwriteSubject || existingSubject.isBlank())
@@ -596,7 +634,7 @@ class ChatRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                     if (shouldUpdateSubject) updates["subjectTag"] = cleanSubject
-                    docRef.update(updates).await()
+                    awaitQueueSafe(docRef.update(updates), path, OperationType.UPDATE)
                 }
             }
 
@@ -966,12 +1004,16 @@ class ChatRepository(
         val path = "conversations/$conversationId"
         return try {
             val uid = requireUserId()
-            db.collection("conversations").document(conversationId).update(
-                mapOf(
-                    "$field.$uid" to value,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId).update(
+                    mapOf(
+                        "$field.$uid" to value,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -985,13 +1027,17 @@ class ChatRepository(
         val path = "conversations/$conversationId"
         return try {
             val uid = requireUserId()
-            db.collection("conversations").document(conversationId).update(
-                mapOf(
-                    "clearedAt.$uid" to FieldValue.serverTimestamp(),
-                    "unreadCounts.$uid" to 0L,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId).update(
+                    mapOf(
+                        "clearedAt.$uid" to FieldValue.serverTimestamp(),
+                        "unreadCounts.$uid" to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1004,13 +1050,14 @@ class ChatRepository(
     suspend fun setTyping(conversationId: String, isTyping: Boolean) {
         try {
             val uid = auth.currentUser?.uid ?: return
+            if (!MwalimuFirestore.isOnline(db.app.applicationContext)) return
             val updateVal: Any = if (isTyping) FieldValue.serverTimestamp() else FieldValue.delete()
             db.collection("conversations").document(conversationId).update(
                 mapOf(
                     "typing.$uid" to updateVal,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
         } catch (_: Exception) {
             // Typing indicator is best-effort
         }
@@ -1020,13 +1067,17 @@ class ChatRepository(
         val path = "conversations/$conversationId"
         return try {
             requireUserId()
-            db.collection("conversations").document(conversationId)
-                .update(
-                    mapOf(
-                        "subjectTag" to subjectTag.trim().take(40),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId)
+                    .update(
+                        mapOf(
+                            "subjectTag" to subjectTag.trim().take(40),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1040,13 +1091,17 @@ class ChatRepository(
         val path = "conversations/$conversationId"
         return try {
             requireUserId()
-            db.collection("conversations").document(conversationId)
-                .update(
-                    mapOf(
-                        "status" to status.key,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId)
+                    .update(
+                        mapOf(
+                            "status" to status.key,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1062,14 +1117,18 @@ class ChatRepository(
             requireUserId()
             val ref = db.collection("conversations").document(conversationId)
             if (message == null) {
-                ref.update(
-                    mapOf(
-                        "pinnedMessageId" to FieldValue.delete(),
-                        "pinnedMessageText" to FieldValue.delete(),
-                        "pinnedMessageSender" to FieldValue.delete(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                awaitQueueSafe(
+                    ref.update(
+                        mapOf(
+                            "pinnedMessageId" to FieldValue.delete(),
+                            "pinnedMessageText" to FieldValue.delete(),
+                            "pinnedMessageSender" to FieldValue.delete(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                    path,
+                    OperationType.UPDATE
+                )
             } else {
                 val preview = when {
                     message.text.isNotBlank() -> message.text.take(180)
@@ -1080,14 +1139,18 @@ class ChatRepository(
                         "Voice note (${formatDuration((message.audioDurationSec ?: 0L).toInt())})"
                     else -> "Pinned message"
                 }
-                ref.update(
-                    mapOf(
-                        "pinnedMessageId" to message.id,
-                        "pinnedMessageText" to preview,
-                        "pinnedMessageSender" to message.senderName.take(60),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                awaitQueueSafe(
+                    ref.update(
+                        mapOf(
+                            "pinnedMessageId" to message.id,
+                            "pinnedMessageText" to preview,
+                            "pinnedMessageSender" to message.senderName.take(60),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                    path,
+                    OperationType.UPDATE
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1102,14 +1165,18 @@ class ChatRepository(
         val path = "conversations/$conversationId"
         return try {
             val uid = requireUserId()
-            db.collection("conversations").document(conversationId)
-                .update(
-                    mapOf(
-                        "unreadCounts.$uid" to 0L,
-                        "lastReadAt.$uid" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId)
+                    .update(
+                        mapOf(
+                            "unreadCounts.$uid" to 0L,
+                            "lastReadAt.$uid" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1169,7 +1236,7 @@ class ChatRepository(
             previewText = trimmed.take(160),
             replyTo = replyTo,
             forwarded = forwarded
-        )
+        ).map { }
     }
 
     suspend fun sendImageMessage(
@@ -1193,7 +1260,7 @@ class ChatRepository(
             imageHeight = image.height.toLong(),
             replyTo = replyTo,
             forwarded = forwarded
-        )
+        ).map { }
     }
 
     suspend fun sendVoiceMessage(
@@ -1215,7 +1282,7 @@ class ChatRepository(
             waveform = voice.waveform,
             replyTo = replyTo,
             forwarded = forwarded
-        )
+        ).map { }
     }
 
     suspend fun sendFileMessage(
@@ -1225,7 +1292,7 @@ class ChatRepository(
         caption: String = "",
         replyTo: ChatMessage? = null,
         forwarded: Boolean = false
-    ): Result<Unit> {
+    ): Result<String> {
         val cleanCaption = caption.trim().take(2000)
         val preview = if (cleanCaption.isNotEmpty()) "${file.fileName} · $cleanCaption".take(160)
         else file.fileName.take(160)
@@ -1254,11 +1321,15 @@ class ChatRepository(
         val path = "conversations/$conversationId/messages/$messageId/fileChunks"
         return try {
             requireUserId()
-            val snap = db.collection("conversations").document(conversationId)
+            val ref = db.collection("conversations").document(conversationId)
                 .collection("messages").document(messageId)
                 .collection("fileChunks")
-                .get()
-                .await()
+            val cachedFirst = runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+            val snap = if (cachedFirst != null && !cachedFirst.isEmpty) {
+                cachedFirst
+            } else {
+                ref.get().await()
+            }
             val ordered = snap.documents
                 .mapNotNull { doc ->
                     val idx = doc.getLong("chunkIndex") ?: return@mapNotNull null
@@ -1268,7 +1339,7 @@ class ChatRepository(
                 .sortedBy { it.first }
                 .map { it.second }
             if (ordered.isEmpty()) {
-                Result.failure(IllegalStateException("Document chunks are unavailable."))
+                Result.failure(IllegalStateException("Document data is unavailable offline."))
             } else {
                 Result.success(ordered)
             }
@@ -1305,7 +1376,7 @@ class ChatRepository(
             pollVotes = emptyMap(),
             pollCorrectIndex = safeCorrect,
             pollExplanation = cleanExplanation
-        )
+        ).map { }
     }
 
     suspend fun voteOnPoll(
@@ -1317,16 +1388,23 @@ class ChatRepository(
         return try {
             val uid = requireUserId()
             check(!message.deleted && message.parsedType == MessageType.POLL) { "Poll is no longer active." }
+            if (uid in message.pollVotes) {
+                return Result.failure(IllegalStateException("You have already responded to this poll."))
+            }
             require(optionIndex in message.pollOptions.indices) { "Invalid option." }
             // Use dot-notation so concurrent votes from multiple members never overwrite each other
-            db.collection("conversations").document(conversationId)
-                .collection("messages").document(message.id)
-                .update(
-                    mapOf(
-                        "pollVotes.$uid" to optionIndex.toLong(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            awaitQueueSafe(
+                db.collection("conversations").document(conversationId)
+                    .collection("messages").document(message.id)
+                    .update(
+                        mapOf(
+                            "pollVotes.$uid" to optionIndex.toLong(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1424,19 +1502,30 @@ class ChatRepository(
         pollExplanation: String? = null,
         replyTo: ChatMessage? = null,
         forwarded: Boolean = false
-    ): Result<Unit> {
+    ): Result<String> {
         var path = "conversations/${conversation.id}/messages"
         return try {
             val uid = requireUserId()
             require(conversation.id.isNotBlank()) { "Conversation ID missing." }
 
             val convRef = db.collection("conversations").document(conversation.id)
-            // Always read current membership so sends succeed right after someone joins or is added to a group
-            val convSnap = convRef.get().await()
-            val freshParticipants = (convSnap.get("participantUids") as? List<*>)
-                ?.filterIsInstance<String>()
-                ?.takeIf { it.isNotEmpty() }
-                ?: conversation.participantUids
+            val cachedParticipants = conversation.participantUids.ifEmpty {
+                runCatching {
+                    (convRef.get(Source.CACHE).await().get("participantUids") as? List<*>)
+                        ?.filterIsInstance<String>()
+                }.getOrNull().orEmpty()
+            }
+            val freshParticipants = if (uid in cachedParticipants && cachedParticipants.isNotEmpty()) {
+                cachedParticipants
+            } else if (runCatching { MwalimuFirestore.isOnline(db.app.applicationContext) }.getOrDefault(false)) {
+                val convSnap = withTimeoutOrNull(2000L) { convRef.get().await() }
+                (convSnap?.get("participantUids") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: cachedParticipants
+            } else {
+                cachedParticipants
+            }
             require(uid in freshParticipants) {
                 "You are not a participant in this conversation."
             }
@@ -1456,28 +1545,30 @@ class ChatRepository(
                 }
             }
 
-            // Upload file chunks BEFORE creating the message doc so recipients never see an incomplete file
+            // Enqueue/upload file chunks BEFORE creating the message doc so order is preserved offline and online
             if (fileChunks.isNotEmpty()) {
                 val uploadedChunkIds = mutableListOf<String>()
                 try {
                     fileChunks.forEachIndexed { index, chunkBase64 ->
                         val chunkId = index.toString()
-                        msgRef.collection("fileChunks").document(chunkId).set(
-                            mapOf(
-                                "chunkIndex" to index.toLong(),
-                                "data" to chunkBase64,
-                                "senderId" to uid,
-                                "participantUids" to freshParticipants
-                            )
-                        ).await()
+                        val chunkRef = msgRef.collection("fileChunks").document(chunkId)
+                        awaitQueueSafe(
+                            chunkRef.set(
+                                mapOf(
+                                    "chunkIndex" to index.toLong(),
+                                    "data" to chunkBase64,
+                                    "senderId" to uid,
+                                    "participantUids" to freshParticipants
+                                )
+                            ),
+                            chunkRef.path,
+                            OperationType.CREATE
+                        )
                         uploadedChunkIds.add(chunkId)
                     }
                 } catch (chunkError: Exception) {
                     uploadedChunkIds.forEach { chunkId ->
-                        try {
-                            msgRef.collection("fileChunks").document(chunkId).delete().await()
-                        } catch (_: Exception) {
-                        }
+                        runCatching { msgRef.collection("fileChunks").document(chunkId).delete() }
                     }
                     throw chunkError
                 }
@@ -1518,7 +1609,7 @@ class ChatRepository(
             @Suppress("UNCHECKED_CAST")
             val payload = rawMap.filterValues { it != null } as Map<String, Any>
 
-            msgRef.set(payload).await()
+            awaitQueueSafe(msgRef.set(payload), msgRef.path, OperationType.CREATE)
 
             val convUpdates = mutableMapOf<String, Any>(
                 "lastMessageText" to previewText.take(200),
@@ -1534,8 +1625,8 @@ class ChatRepository(
             freshParticipants.filter { it != uid }.forEach { other ->
                 convUpdates["unreadCounts.$other"] = FieldValue.increment(1L)
             }
-            convRef.update(convUpdates).await()
-            Result.success(Unit)
+            awaitQueueSafe(convRef.update(convUpdates), convRef.path, OperationType.UPDATE)
+            Result.success(msgRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1559,12 +1650,16 @@ class ChatRepository(
 
             // Use dot-notation so simultaneous reactions from multiple users never overwrite each other
             val value: Any = if (currentEmoji == emoji) FieldValue.delete() else emoji
-            ref.update(
-                mapOf(
-                    "reactions.$uid" to value,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                ref.update(
+                    mapOf(
+                        "reactions.$uid" to value,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1591,13 +1686,17 @@ class ChatRepository(
             }
 
             val convRef = db.collection("conversations").document(conversationId)
-            convRef.collection("messages").document(message.id).update(
-                mapOf(
-                    "text" to trimmed,
-                    "edited" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                convRef.collection("messages").document(message.id).update(
+                    mapOf(
+                        "text" to trimmed,
+                        "edited" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
 
             if (isLatestMessage) {
                 val preview = when {
@@ -1607,12 +1706,16 @@ class ChatRepository(
                     message.parsedType == MessageType.POLL -> "Poll: ${message.text.take(120)}"
                     else -> "Voice message"
                 }
-                convRef.update(
-                    mapOf(
-                        "lastMessageText" to preview,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                awaitQueueSafe(
+                    convRef.update(
+                        mapOf(
+                            "lastMessageText" to preview,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                    convRef.path,
+                    OperationType.UPDATE
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1635,41 +1738,49 @@ class ChatRepository(
 
             val convRef = db.collection("conversations").document(conversationId)
             val msgRef = convRef.collection("messages").document(message.id)
-            msgRef.update(
-                mapOf(
-                    "text" to "",
-                    "deleted" to true,
-                    "edited" to false,
-                    "reactions" to FieldValue.delete(),
-                    "imageData" to FieldValue.delete(),
-                    "imageWidth" to FieldValue.delete(),
-                    "imageHeight" to FieldValue.delete(),
-                    "audioData" to FieldValue.delete(),
-                    "audioDurationSec" to FieldValue.delete(),
-                    "waveform" to FieldValue.delete(),
-                    "fileData" to FieldValue.delete(),
-                    "fileChunkCount" to FieldValue.delete(),
-                    "fileName" to FieldValue.delete(),
-                    "fileMimeType" to FieldValue.delete(),
-                    "fileSizeBytes" to FieldValue.delete(),
-                    "pollOptions" to FieldValue.delete(),
-                    "pollVotes" to FieldValue.delete(),
-                    "pollCorrectIndex" to FieldValue.delete(),
-                    "pollExplanation" to FieldValue.delete(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            awaitQueueSafe(
+                msgRef.update(
+                    mapOf(
+                        "text" to "",
+                        "deleted" to true,
+                        "edited" to false,
+                        "reactions" to FieldValue.delete(),
+                        "imageData" to FieldValue.delete(),
+                        "imageWidth" to FieldValue.delete(),
+                        "imageHeight" to FieldValue.delete(),
+                        "audioData" to FieldValue.delete(),
+                        "audioDurationSec" to FieldValue.delete(),
+                        "waveform" to FieldValue.delete(),
+                        "fileData" to FieldValue.delete(),
+                        "fileChunkCount" to FieldValue.delete(),
+                        "fileName" to FieldValue.delete(),
+                        "fileMimeType" to FieldValue.delete(),
+                        "fileSizeBytes" to FieldValue.delete(),
+                        "pollOptions" to FieldValue.delete(),
+                        "pollVotes" to FieldValue.delete(),
+                        "pollCorrectIndex" to FieldValue.delete(),
+                        "pollExplanation" to FieldValue.delete(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ),
+                path,
+                OperationType.UPDATE
+            )
             deleteFileChunksBestEffort(msgRef, message)
             MediaCodecHelper.evictImage(message.id)
 
             if (isLatestMessage) {
-                convRef.update(
-                    mapOf(
-                        "lastMessageText" to "This message was deleted",
-                        "lastMessageDeleted" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                awaitQueueSafe(
+                    convRef.update(
+                        mapOf(
+                            "lastMessageText" to "This message was deleted",
+                            "lastMessageDeleted" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ),
+                    convRef.path,
+                    OperationType.UPDATE
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

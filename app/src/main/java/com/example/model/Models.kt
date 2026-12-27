@@ -126,6 +126,10 @@ data class BookmarkItem(
     val audioData: String? = null,
     val audioDurationSec: Long? = null,
     val waveform: List<Long> = emptyList(),
+    val fileData: String? = null,
+    val fileName: String? = null,
+    val fileMimeType: String? = null,
+    val fileSizeBytes: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null
 ) {
     val parsedType: MessageType get() = MessageType.fromKey(messageType)

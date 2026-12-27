@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -146,6 +148,7 @@ fun MessageBubbleItem(
     onSwipeReply: () -> Unit,
     onReactionTap: (String) -> Unit,
     onToggleSelect: () -> Unit,
+    onToggleBookmark: () -> Unit = {},
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -270,8 +273,25 @@ fun MessageBubbleItem(
                 )
             }
 
+            if (isMine && !message.deleted && !selectionMode) {
+                IconButton(
+                    onClick = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleBookmark()
+                    },
+                    modifier = Modifier.testTag("quick_save_${message.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
+                        contentDescription = if (isBookmarked) strings.removeNote else strings.saveNote,
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = if (selectionMode) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
                 horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
             ) {
                 Surface(
@@ -485,6 +505,7 @@ fun MessageBubbleItem(
                                     message = message,
                                     currentUserId = currentUserId,
                                     isMine = isMine,
+                                    selectionMode = selectionMode,
                                     contentColor = contentColor,
                                     metaColor = metaColor,
                                     searchQuery = searchQuery,
@@ -608,6 +629,23 @@ fun MessageBubbleItem(
                             }
                         }
                     }
+                }
+            }
+
+            if (!isMine && !message.deleted && !selectionMode) {
+                IconButton(
+                    onClick = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleBookmark()
+                    },
+                    modifier = Modifier.testTag("quick_save_${message.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
+                        contentDescription = if (isBookmarked) strings.removeNote else strings.saveNote,
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -848,6 +886,7 @@ private fun PollMessageContent(
     message: ChatMessage,
     currentUserId: String,
     isMine: Boolean,
+    selectionMode: Boolean,
     contentColor: Color,
     metaColor: Color,
     searchQuery: String,
@@ -927,7 +966,7 @@ private fun PollMessageContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onVote(idx) }
+                    .clickable(enabled = selectionMode || !hasVoted) { onVote(idx) }
                     .testTag("poll_option_${message.id}_$idx")
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -1007,8 +1046,13 @@ private fun PollMessageContent(
             }
         }
 
+        val votesSummary = if (hasVoted) {
+            "$totalVotes ${strings.votesLabel} · ${strings.pollResponseRecorded}"
+        } else {
+            "$totalVotes ${strings.votesLabel}"
+        }
         Text(
-            text = "$totalVotes ${strings.votesLabel}",
+            text = votesSummary,
             style = MaterialTheme.typography.labelSmall,
             color = metaColor
         )
@@ -1240,8 +1284,12 @@ fun DeleteMessageDialog(
 fun FullScreenImageDialog(
     bitmap: Bitmap,
     caption: String,
+    isBookmarked: Boolean? = null,
+    onToggleBookmark: (() -> Unit)? = null,
+    onSaveToDevice: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
@@ -1275,14 +1323,48 @@ fun FullScreenImageDialog(
                     )
             )
 
-            IconButton(
-                onClick = onDismiss,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 44.dp, end = 16.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .padding(top = 44.dp, end = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close photo", tint = Color.White)
+                if (onToggleBookmark != null) {
+                    val saved = isBookmarked == true
+                    IconButton(
+                        onClick = onToggleBookmark,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .testTag("fullscreen_bookmark_button")
+                    ) {
+                        Icon(
+                            imageVector = if (saved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
+                            contentDescription = if (saved) strings.removeNote else strings.saveNote,
+                            tint = if (saved) CloveAmberLight else Color.White
+                        )
+                    }
+                }
+                if (onSaveToDevice != null) {
+                    IconButton(
+                        onClick = onSaveToDevice,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .testTag("fullscreen_save_device_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = strings.saveFileAction,
+                            tint = Color.White
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                ) {
+                    Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close photo", tint = Color.White)
+                }
             }
 
             if (caption.isNotBlank()) {

@@ -181,7 +181,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(R.drawable.mwalimu_icon_fg_1798300996646),
-                    contentDescription = "Mwalimu Q&A logo",
+                    contentDescription = "Mwalimu Q&A Zanzibar logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -192,7 +192,7 @@ fun AuthScreen(
             Spacer(Modifier.height(18.dp))
 
             Text(
-                text = "Mwalimu Q&A",
+                text = "Mwalimu Q&A Zanzibar",
                 style = MaterialTheme.typography.displayLarge,
                 color = Color.White,
                 textAlign = TextAlign.Center

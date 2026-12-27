@@ -37,7 +37,7 @@ class MwalimuMessagingService : FirebaseMessagingService() {
         val conversationId = data["conversationId"] ?: data["conversation_id"] ?: return
         val title = message.notification?.title?.takeIf { it.isNotBlank() }
             ?: data["title"]?.takeIf { it.isNotBlank() }
-            ?: "Mwalimu Q&A"
+            ?: "Mwalimu Q&A Zanzibar"
         val body = message.notification?.body?.takeIf { it.isNotBlank() }
             ?: data["body"]?.takeIf { it.isNotBlank() }
             ?: "New message"
