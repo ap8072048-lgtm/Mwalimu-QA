@@ -588,7 +588,7 @@ private fun AuthenticatedWorkspace(
                                             subtitle = if (groupsOnly) {
                                                 "Choose a group on the left or create a new one."
                                             } else {
-                                                "Choose a conversation on the left or start a new one from New Q&A."
+                                                "Choose a conversation on the left or start a new one from New chat."
                                             }
                                         )
                                     }

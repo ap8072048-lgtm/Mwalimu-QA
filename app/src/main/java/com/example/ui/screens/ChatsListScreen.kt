@@ -85,7 +85,6 @@ import kotlinx.coroutines.delay
 private val CORE_CHAT_FILTERS = listOf(
     ChatFilter.ALL,
     ChatFilter.OPEN,
-    ChatFilter.SOLVED,
     ChatFilter.GROUPS,
     ChatFilter.ARCHIVED
 )
@@ -93,7 +92,6 @@ private val CORE_CHAT_FILTERS = listOf(
 private val GROUP_FILTERS = listOf(
     ChatFilter.ALL,
     ChatFilter.OPEN,
-    ChatFilter.SOLVED,
     ChatFilter.ARCHIVED
 )
 
@@ -123,10 +121,10 @@ fun ChatsListScreen(
     val strings = LocalAppStrings.current
     val tagPrefix = if (groupsOnly) "groups" else "chats"
     val availableFilters = if (groupsOnly) GROUP_FILTERS else CORE_CHAT_FILTERS
-    val effectiveFilter = if (groupsOnly && selectedFilter == ChatFilter.GROUPS) {
-        ChatFilter.ALL
-    } else {
-        selectedFilter
+    val effectiveFilter = when {
+        selectedFilter == ChatFilter.SOLVED -> ChatFilter.ALL
+        groupsOnly && selectedFilter == ChatFilter.GROUPS -> ChatFilter.ALL
+        else -> selectedFilter
     }
     val searchHint = if (groupsOnly) strings.searchGroupsHint else strings.searchChatsHint
     var actionTarget by remember { mutableStateOf<Conversation?>(null) }
