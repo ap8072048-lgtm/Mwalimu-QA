@@ -157,7 +157,7 @@ service cloud.firestore {
         data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
         data.participantUids is list &&
-        data.participantUids.size() >= 2 &&
+        data.participantUids.size() >= 1 &&
         data.participantUids.size() <= 50 &&
         isValidMessageType(data.messageType) &&
         data.text is string && data.text.size() <= 2000 &&
@@ -182,6 +182,7 @@ service cloud.firestore {
         (!('replyToType' in data) || isValidMessageType(data.replyToType)) &&
         (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 50)) &&
         (!('forwarded' in data) || data.forwarded is bool) &&
+        (!('deletedFor' in data) || (data.deletedFor is list && data.deletedFor.size() <= 50)) &&
         data.edited is bool &&
         data.deleted is bool &&
         isValidTimestamp(data.createdAt) &&
@@ -331,7 +332,7 @@ service cloud.firestore {
           'lastMessageDeleted', 'lastMessageAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidConversation(incoming()) &&
-        incoming().participantUids.size() >= 2 &&
+        incoming().participantUids.size() >= 1 &&
         request.auth.uid in incoming().participantUids;
 
       allow update: if isSignedIn() &&
@@ -425,7 +426,7 @@ service cloud.firestore {
             'fileData', 'fileChunkCount', 'fileName', 'fileMimeType', 'fileSizeBytes',
             'pollOptions', 'pollVotes', 'pollCorrectIndex', 'pollExplanation',
             'replyToMessageId', 'replyToSenderName', 'replyToPreview', 'replyToType',
-            'reactions', 'forwarded', 'edited', 'deleted', 'createdAt', 'updatedAt'
+            'reactions', 'forwarded', 'deletedFor', 'edited', 'deleted', 'createdAt', 'updatedAt'
           ]) &&
           isValidMessage(incoming()) &&
           incoming().conversationId == conversationId &&
@@ -501,6 +502,15 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['pollVotes', 'updatedAt']) &&
               (!('pollVotes' in existing()) || !(request.auth.uid in existing().pollVotes)) &&
               (!('pollVotes' in incoming()) || (incoming().pollVotes is map && incoming().pollVotes.size() <= 50))
+            ) ||
+            // Action 5: Any conversation member hides (deletes for me) a message from their own view
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['deletedFor', 'updatedAt']) &&
+              ('deletedFor' in incoming()) &&
+              incoming().deletedFor is list &&
+              incoming().deletedFor.size() <= 50 &&
+              request.auth.uid in incoming().deletedFor &&
+              incoming().deletedFor.hasAll(existing().get('deletedFor', []))
             )
           );
 
@@ -532,7 +542,7 @@ service cloud.firestore {
             incoming().chunkIndex is int && incoming().chunkIndex >= 0 && incoming().chunkIndex <= 24 &&
             incoming().data is string && incoming().data.size() >= 1 && incoming().data.size() <= 450000 &&
             incoming().senderId == request.auth.uid &&
-            incoming().participantUids is list && incoming().participantUids.size() >= 2 && incoming().participantUids.size() <= 50 &&
+            incoming().participantUids is list && incoming().participantUids.size() >= 1 && incoming().participantUids.size() <= 50 &&
             request.auth.uid in incoming().participantUids &&
             isParentConversationMember(conversationId);
 

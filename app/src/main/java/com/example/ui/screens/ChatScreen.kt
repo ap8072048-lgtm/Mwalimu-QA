@@ -188,6 +188,7 @@ fun ChatScreen(
     val replyingToMessage by viewModel.replyingToMessage.collectAsStateWithLifecycle()
     val selectedMessageIds by viewModel.selectedMessageIds.collectAsStateWithLifecycle()
     val pendingImage by viewModel.pendingImage.collectAsStateWithLifecycle()
+    val pendingFile by viewModel.pendingFile.collectAsStateWithLifecycle()
     val isPreparingMedia by viewModel.isPreparingMedia.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
     val isLoadingFileMessageId by viewModel.isLoadingFileMessageId.collectAsStateWithLifecycle()
@@ -248,19 +249,19 @@ fun ChatScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) viewModel.attachAndSendImage(context, uri, senderName)
+        if (uri != null) viewModel.stageImage(context, uri)
     }
 
     val legacyPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) viewModel.attachAndSendImage(context, uri, senderName)
+        if (uri != null) viewModel.stageImage(context, uri)
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.attachAndSendFile(context, uri, senderName)
+        if (uri != null) viewModel.stageFile(context, uri)
     }
 
     val saveDocumentLauncher = rememberLauncherForActivityResult(
@@ -282,7 +283,7 @@ fun ChatScreen(
     ) { success ->
         val uri = pendingCameraUriString?.let(Uri::parse)
         pendingCameraUriString = null
-        if (success && uri != null) viewModel.attachAndSendImage(context, uri, senderName)
+        if (success && uri != null) viewModel.stageImage(context, uri)
     }
 
     val launchCamera: () -> Unit = {
@@ -878,6 +879,7 @@ fun ChatScreen(
                         editingMessage = editingMessage,
                         replyingToMessage = replyingToMessage,
                         pendingImage = pendingImage,
+                        pendingFile = pendingFile,
                         isPreparingMedia = isPreparingMedia,
                         isSending = isSending,
                         recording = recording,
@@ -923,10 +925,11 @@ fun ChatScreen(
                         onCreatePoll = { showCreatePollDialog = true },
                         onMarkupPendingImage = { bmp -> markupBitmap = bmp },
                         onClearPendingImage = viewModel::clearPendingImage,
+                        onClearPendingFile = viewModel::clearPendingFile,
                         onCancelEditing = viewModel::cancelEditing,
                         onCancelReplying = viewModel::cancelReplying,
                         onSend = {
-                            viewModel.submitComposer(senderName) {
+                            viewModel.submitComposer(senderName, context) {
                                 DraftPrefs.clearDraft(context, viewModel.conversationId)
                                 onDraftChanged()
                             }
@@ -960,7 +963,7 @@ fun ChatScreen(
                         if (chatRows.isEmpty()) {
                             EmptyStateView(
                                 icon = Icons.Outlined.Forum,
-                                title = if (messageFilter != ChatFilter.ALL) strings.noMatchesTitle else "Say Habari!",
+                                title = if (messageFilter != ChatFilter.ALL) strings.noMatchesTitle else "Say Hello!",
                                 subtitle = if (messageFilter != ChatFilter.ALL) strings.noMatchesSubtitle
                                 else "Ask a question, snap a photo of your notebook, draw circles on it, or send a voice note."
                             )
@@ -1120,10 +1123,16 @@ fun ChatScreen(
     }
 
     messagePendingDelete?.let { msg ->
+        val isMine = msg.senderId == viewModel.currentUserId
         DeleteMessageDialog(
+            isMine = isMine,
             alreadySoftDeleted = msg.deleted,
             onDeleteForEveryone = {
                 viewModel.deleteForEveryone(msg)
+                messagePendingDelete = null
+            },
+            onDeleteForMe = {
+                viewModel.deleteForMe(msg)
                 messagePendingDelete = null
             },
             onDeletePermanently = {
@@ -1177,7 +1186,7 @@ fun ChatScreen(
             sourceBitmap = bmp,
             onSave = { flattened ->
                 markupBitmap = null
-                viewModel.sendAnnotatedBitmap(flattened, senderName)
+                viewModel.stageAnnotatedBitmap(flattened)
             },
             onDismiss = { markupBitmap = null }
         )

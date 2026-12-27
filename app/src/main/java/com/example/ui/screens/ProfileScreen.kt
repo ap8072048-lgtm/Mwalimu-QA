@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -62,7 +61,6 @@ import com.example.model.UserProfile
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.SubjectTagPill
 import com.example.ui.components.UserAvatar
-import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.ChatFontSize
 import com.example.ui.theme.ThemeMode
@@ -74,12 +72,10 @@ fun ProfileScreen(
     conversationCount: Int,
     savedNotesCount: Int,
     blockedUsers: List<BlockedUser>,
-    language: AppLanguage,
     themeMode: ThemeMode,
     fontSize: ChatFontSize,
     hapticsEnabled: Boolean,
     notificationsEnabled: Boolean,
-    onLanguageChanged: (AppLanguage) -> Unit,
     onThemeModeChanged: (ThemeMode) -> Unit,
     onFontSizeChanged: (ChatFontSize) -> Unit,
     onHapticsChanged: (Boolean) -> Unit,
@@ -197,85 +193,6 @@ fun ProfileScreen(
                                 onCheckedChange = onToggleAvailability,
                                 modifier = Modifier.testTag("profile_quick_availability_switch")
                             )
-                        }
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            val narrowLang = maxWidth < 340.dp
-                            val languageSelector: @Composable (Modifier) -> Unit = { segMod ->
-                                SingleChoiceSegmentedButtonRow(
-                                    modifier = segMod.testTag("language_segmented_row")
-                                ) {
-                                    AppLanguage.entries.forEachIndexed { index, option ->
-                                        SegmentedButton(
-                                            selected = language == option,
-                                            onClick = { onLanguageChanged(option) },
-                                            shape = SegmentedButtonDefaults.itemShape(
-                                                index = index,
-                                                count = AppLanguage.entries.size
-                                            ),
-                                            label = { Text(option.shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            modifier = Modifier.testTag("language_option_${option.code}")
-                                        )
-                                    }
-                                }
-                            }
-                            if (narrowLang) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Language,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Text(
-                                            text = strings.languageSetting,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    languageSelector(Modifier.fillMaxWidth())
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Language,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Text(
-                                            text = strings.languageSetting,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    languageSelector(Modifier)
-                                }
-                            }
                         }
                     }
                 }

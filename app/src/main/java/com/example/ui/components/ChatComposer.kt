@@ -72,8 +72,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.EncodedFile
 import com.example.data.EncodedImage
 import com.example.data.MediaCodecHelper
+import com.example.data.formatFileSize
 import com.example.model.ChatMessage
 import com.example.model.MessageType
 import com.example.ui.i18n.LocalAppStrings
@@ -87,6 +89,7 @@ fun ChatComposerBar(
     editingMessage: ChatMessage?,
     replyingToMessage: ChatMessage?,
     pendingImage: EncodedImage?,
+    pendingFile: EncodedFile? = null,
     isPreparingMedia: Boolean,
     isSending: Boolean,
     recording: RecordingUi,
@@ -97,6 +100,7 @@ fun ChatComposerBar(
     onCreatePoll: () -> Unit = {},
     onMarkupPendingImage: (Bitmap) -> Unit,
     onClearPendingImage: () -> Unit,
+    onClearPendingFile: () -> Unit = {},
     onCancelEditing: () -> Unit,
     onCancelReplying: () -> Unit,
     onSend: () -> Unit,
@@ -223,8 +227,8 @@ fun ChatComposerBar(
                 }
             }
 
-            // Attached photo preview strip with Mark Up button
-            AnimatedVisibility(visible = pendingImage != null || isPreparingMedia) {
+            // Attached media (photo or file) preview strip
+            AnimatedVisibility(visible = pendingImage != null || pendingFile != null || isPreparingMedia) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -289,6 +293,48 @@ fun ChatComposerBar(
                         IconButton(
                             onClick = onClearPendingImage,
                             modifier = Modifier.testTag("clear_pending_image_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.clear,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    } else if (pendingFile != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(56.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pendingFile.fileName,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatFileSize(pendingFile.sizeBytes)} · Add description below",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearPendingFile,
+                            modifier = Modifier.testTag("clear_pending_file_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -396,6 +442,7 @@ fun ChatComposerBar(
                                 Text(
                                     text = when {
                                         pendingImage != null -> strings.photoCaptionHint
+                                        pendingFile != null -> "Add description… (optional)"
                                         editingMessage != null -> strings.editingMessage
                                         else -> strings.messageHint
                                     },
@@ -425,7 +472,7 @@ fun ChatComposerBar(
 
                     val canEditEmptyCaption = editingMessage?.parsedType == MessageType.IMAGE ||
                         editingMessage?.parsedType == MessageType.FILE
-                    val canSend = text.isNotBlank() || pendingImage != null || canEditEmptyCaption
+                    val canSend = text.isNotBlank() || pendingImage != null || pendingFile != null || canEditEmptyCaption
                     if (canSend || editingMessage != null) {
                         FilledIconButton(
                             onClick = {

@@ -146,12 +146,13 @@ fun CreateGroupDialog(
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 180.dp)) {
                         items(directoryUsers, key = { it.uid.ifBlank { it.id } }) { user ->
-                            val checked = user.uid in selectedUids
+                            val userUid = user.uid.ifBlank { user.id }
+                            val checked = userUid in selectedUids
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (checked) selectedUids.remove(user.uid) else selectedUids.add(user.uid)
+                                        if (checked) selectedUids.remove(userUid) else selectedUids.add(userUid)
                                     }
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -159,7 +160,7 @@ fun CreateGroupDialog(
                                 Checkbox(
                                     checked = checked,
                                     onCheckedChange = {
-                                        if (checked) selectedUids.remove(user.uid) else selectedUids.add(user.uid)
+                                        if (checked) selectedUids.remove(userUid) else selectedUids.add(userUid)
                                     }
                                 )
                                 Spacer(Modifier.width(4.dp))
@@ -180,10 +181,10 @@ fun CreateGroupDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val chosen = directoryUsers.filter { it.uid in selectedUids }
+                    val chosen = directoryUsers.filter { (it.uid.ifBlank { it.id }) in selectedUids }
                     onCreate(name, description, subject, chosen)
                 },
-                enabled = name.isNotBlank() && selectedUids.isNotEmpty(),
+                enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("confirm_create_group_button")
             ) {
                 Text(strings.createGroup)

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ChatRepository
+import com.example.data.EncodedFile
 import com.example.data.EncodedImage
 import com.example.data.MediaCodecHelper
 import com.example.data.VoicePlayer
@@ -430,6 +431,9 @@ class ConversationViewModel(
     private val _pendingImage = MutableStateFlow<EncodedImage?>(null)
     val pendingImage: StateFlow<EncodedImage?> = _pendingImage.asStateFlow()
 
+    private val _pendingFile = MutableStateFlow<EncodedFile?>(null)
+    val pendingFile: StateFlow<EncodedFile?> = _pendingFile.asStateFlow()
+
     private val _isPreparingMedia = MutableStateFlow(false)
     val isPreparingMedia: StateFlow<Boolean> = _isPreparingMedia.asStateFlow()
 
@@ -616,6 +620,7 @@ class ConversationViewModel(
     fun startEditing(message: ChatMessage) {
         if (message.deleted || message.senderId != currentUserId) return
         _pendingImage.value = null
+        _pendingFile.value = null
         _replyingToMessage.value = null
         _editingMessage.value = message
         _composerText.value = message.text
@@ -634,6 +639,46 @@ class ConversationViewModel(
 
     fun cancelReplying() { _replyingToMessage.value = null }
     fun clearPendingImage() { _pendingImage.value = null }
+    fun clearPendingFile() { _pendingFile.value = null }
+
+    fun stageImage(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _editingMessage.value = null
+            _pendingFile.value = null
+            _isPreparingMedia.value = true
+            val result = MediaCodecHelper.encodeImageFromUri(context, uri)
+            _isPreparingMedia.value = false
+            result
+                .onSuccess { image -> _pendingImage.value = image }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to process photo." }
+        }
+    }
+
+    fun stageAnnotatedBitmap(bitmap: Bitmap) {
+        viewModelScope.launch {
+            _editingMessage.value = null
+            _pendingFile.value = null
+            _isPreparingMedia.value = true
+            val result = MediaCodecHelper.encodeBitmap(bitmap)
+            _isPreparingMedia.value = false
+            result
+                .onSuccess { image -> _pendingImage.value = image }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to save markup." }
+        }
+    }
+
+    fun stageFile(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _editingMessage.value = null
+            _pendingImage.value = null
+            _isPreparingMedia.value = true
+            val encoded = MediaCodecHelper.encodeFileFromUri(context, uri)
+            _isPreparingMedia.value = false
+            encoded
+                .onSuccess { file -> _pendingFile.value = file }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Could not attach file." }
+        }
+    }
 
     fun attachAndSendImage(context: Context, uri: Uri, senderName: String) {
         val conv = (conversationState.value as? UiState.Success)?.data ?: run {
@@ -790,7 +835,7 @@ class ConversationViewModel(
         }
     }
 
-    fun submitComposer(senderName: String, onSent: () -> Unit = {}) {
+    fun submitComposer(senderName: String, context: Context? = null, onSent: () -> Unit = {}) {
         val conv = (conversationState.value as? UiState.Success)?.data ?: run {
             _snackbarMessage.value = "Chat is still loading."
             return
@@ -799,6 +844,7 @@ class ConversationViewModel(
         val editing = _editingMessage.value
         val replying = _replyingToMessage.value
         val image = _pendingImage.value
+        val file = _pendingFile.value
         val text = _composerText.value
 
         typingClearJob?.cancel()
@@ -814,6 +860,40 @@ class ConversationViewModel(
                     .onSuccess {
                         _editingMessage.value = null
                         _composerText.value = ""
+                        onSent()
+                    }
+                    .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+            }
+        } else if (image != null) {
+            viewModelScope.launch {
+                _isSending.value = true
+                val result = repository.sendImageMessage(conv, senderName, image, text, replying)
+                _isSending.value = false
+                result
+                    .onSuccess {
+                        _pendingImage.value = null
+                        _replyingToMessage.value = null
+                        _composerText.value = ""
+                        onSent()
+                    }
+                    .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+            }
+        } else if (file != null) {
+            viewModelScope.launch {
+                _isSending.value = true
+                val result = repository.sendFileMessage(conv, senderName, file, text, replying)
+                _isSending.value = false
+                result
+                    .onSuccess { msgId ->
+                        _pendingFile.value = null
+                        _replyingToMessage.value = null
+                        _composerText.value = ""
+                        if (context != null) {
+                            val appCtx = context.applicationContext
+                            viewModelScope.launch(Dispatchers.IO) {
+                                MediaCodecHelper.persistEncodedFile(appCtx, msgId, file)
+                            }
+                        }
                         onSent()
                     }
                     .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
@@ -1013,6 +1093,17 @@ class ConversationViewModel(
         }
     }
 
+    fun deleteForMe(message: ChatMessage) {
+        if (_playback.value.activeMessageId == message.id) stopPlayback()
+        if (_editingMessage.value?.id == message.id) cancelEditing()
+        if (_replyingToMessage.value?.id == message.id) cancelReplying()
+
+        viewModelScope.launch {
+            repository.deleteMessageForMe(conversationId, message.id)
+                .onFailure { _snackbarMessage.value = friendlyErrorMessage(it) }
+        }
+    }
+
     fun deletePermanently(message: ChatMessage) {
         val currentMessages = (messagesState.value as? UiState.Success)?.data.orEmpty().map { it.message }
         if (_playback.value.activeMessageId == message.id) stopPlayback()
@@ -1038,6 +1129,7 @@ class ConversationViewModel(
         stopPlayback()
         _editingMessage.value = null
         _pendingImage.value = null
+        _pendingFile.value = null
         val started = voiceRecorder.start()
         if (started.isFailure) {
             _snackbarMessage.value = started.exceptionOrNull()?.localizedMessage

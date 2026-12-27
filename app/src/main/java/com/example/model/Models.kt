@@ -281,6 +281,7 @@ data class ChatMessage(
     val forwarded: Boolean = false,
     val edited: Boolean = false,
     val deleted: Boolean = false,
+    val deletedFor: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

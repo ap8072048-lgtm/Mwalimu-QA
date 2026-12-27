@@ -626,23 +626,6 @@ fun MessageBubbleItem(
                     }
                 }
             }
-
-            if (!isMine && !message.deleted && !selectionMode) {
-                IconButton(
-                    onClick = {
-                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleBookmark()
-                    },
-                    modifier = Modifier.testTag("quick_save_${message.id}")
-                ) {
-                    Icon(
-                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
-                        contentDescription = if (isBookmarked) strings.removeNote else strings.saveNote,
-                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
         }
     }
@@ -940,17 +923,20 @@ private fun PollMessageContent(
             val pct = (frac * 100f).roundToInt()
             val isMyChoice = myVoteIndex == idx
             val isCorrectOption = isQuiz && correctIndex == idx
-            val isWrongChoice = isQuiz && hasVoted && isMyChoice && !isCorrectOption
+            val isWrongOption = isQuiz && hasVoted && !isCorrectOption
+            val isMyWrongChoice = isWrongOption && isMyChoice
 
             val borderColor = when {
                 isQuiz && hasVoted && isCorrectOption -> correctGreen
-                isWrongChoice -> wrongRed
+                isMyWrongChoice -> wrongRed
+                isWrongOption -> wrongRed.copy(alpha = 0.52f)
                 isMyChoice -> if (isMine) CloveAmberLight else MaterialTheme.colorScheme.primary
                 else -> if (isMine) contentColor.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant
             }
             val fillBg = when {
                 isQuiz && hasVoted && isCorrectOption -> correctGreen.copy(alpha = if (isMine) 0.42f else 0.24f)
-                isWrongChoice -> wrongRed.copy(alpha = if (isMine) 0.35f else 0.18f)
+                isMyWrongChoice -> wrongRed.copy(alpha = if (isMine) 0.35f else 0.18f)
+                isWrongOption -> wrongRed.copy(alpha = if (isMine) 0.18f else 0.08f)
                 isMyChoice -> if (isMine) contentColor.copy(alpha = 0.28f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                 else -> if (isMine) contentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
             }
@@ -958,7 +944,10 @@ private fun PollMessageContent(
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = if (isMine) contentColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(if (isMyChoice || (isQuiz && hasVoted && isCorrectOption)) 1.5.dp else 1.dp, borderColor),
+                border = BorderStroke(
+                    width = if (isMyChoice || (isQuiz && hasVoted && isCorrectOption)) 1.5.dp else 1.dp,
+                    color = borderColor
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -983,19 +972,24 @@ private fun PollMessageContent(
                     ) {
                         val indicatorIcon = when {
                             isQuiz && hasVoted && isCorrectOption -> Icons.Rounded.CheckCircle
-                            isWrongChoice -> Icons.Rounded.Close
+                            isWrongOption -> Icons.Rounded.Close
                             isMyChoice -> Icons.Rounded.CheckCircle
                             else -> Icons.Rounded.RadioButtonUnchecked
                         }
                         val indicatorTint = when {
                             isQuiz && hasVoted && isCorrectOption -> if (isMine) Color(0xFFB9F6CA) else correctGreen
-                            isWrongChoice -> if (isMine) Color(0xFFFFCDD2) else wrongRed
+                            isMyWrongChoice -> if (isMine) Color(0xFFFFCDD2) else wrongRed
+                            isWrongOption -> if (isMine) Color(0xFFFFCDD2).copy(alpha = 0.72f) else wrongRed.copy(alpha = 0.70f)
                             isMyChoice -> if (isMine) CloveAmberLight else MaterialTheme.colorScheme.primary
                             else -> metaColor
                         }
                         Icon(
                             imageVector = indicatorIcon,
-                            contentDescription = null,
+                            contentDescription = when {
+                                isQuiz && hasVoted && isCorrectOption -> "Correct answer"
+                                isWrongOption -> "Wrong answer"
+                                else -> null
+                            },
                             tint = indicatorTint,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1203,21 +1197,32 @@ fun MessageActionsSheet(
                 )
             }
 
-            if (isMine) {
-                ListItem(
-                    headlineContent = { Text(text = strings.delete, color = MaterialTheme.colorScheme.error) },
-                    leadingContent = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                    modifier = Modifier.clickable { onDismiss(); onDelete() }.testTag("action_delete_message")
-                )
-            }
+            ListItem(
+                headlineContent = {
+                    Text(
+                        text = if (isMine) strings.delete else strings.deleteForMe,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                modifier = Modifier.clickable { onDismiss(); onDelete() }.testTag("action_delete_message")
+            )
         }
     }
 }
 
 @Composable
 fun DeleteMessageDialog(
+    isMine: Boolean = true,
     alreadySoftDeleted: Boolean,
     onDeleteForEveryone: () -> Unit,
+    onDeleteForMe: () -> Unit = {},
     onDeletePermanently: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1228,14 +1233,14 @@ fun DeleteMessageDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (alreadySoftDeleted) {
-                        "Remove this deleted notice permanently from the conversation?"
-                    } else {
-                        strings.deleteMessageBody
+                    text = when {
+                        !isMine -> "Remove this message just for you? Other people in the chat will still see it."
+                        alreadySoftDeleted -> "Remove this deleted notice for you or permanently from the conversation?"
+                        else -> strings.deleteMessageBody
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
-                if (!alreadySoftDeleted) {
+                if (isMine && !alreadySoftDeleted) {
                     Button(
                         onClick = onDeleteForEveryone,
                         colors = ButtonDefaults.buttonColors(
@@ -1248,17 +1253,44 @@ fun DeleteMessageDialog(
                         Text(strings.deleteForEveryone)
                     }
                     OutlinedButton(
+                        onClick = onDeleteForMe,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().testTag("confirm_delete_for_me")
+                    ) {
+                        Text(strings.deleteForMe)
+                    }
+                    OutlinedButton(
                         onClick = onDeletePermanently,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.fillMaxWidth().testTag("confirm_delete_permanently")
                     ) {
                         Text(strings.deletePermanently)
                     }
+                } else if (!isMine) {
+                    Button(
+                        onClick = onDeleteForMe,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().testTag("confirm_delete_for_me")
+                    ) {
+                        Text(strings.deleteForMe)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onDeleteForMe,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().testTag("confirm_delete_for_me")
+                    ) {
+                        Text(strings.deleteForMe)
+                    }
                 }
             }
         },
         confirmButton = {
-            if (alreadySoftDeleted) {
+            if (isMine && alreadySoftDeleted) {
                 Button(
                     onClick = onDeletePermanently,
                     colors = ButtonDefaults.buttonColors(
@@ -1328,21 +1360,6 @@ fun FullScreenImageDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (onToggleBookmark != null) {
-                    val saved = isBookmarked == true
-                    IconButton(
-                        onClick = onToggleBookmark,
-                        modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                            .testTag("fullscreen_bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (saved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkAdd,
-                            contentDescription = if (saved) strings.removeNote else strings.saveNote,
-                            tint = if (saved) CloveAmberLight else Color.White
-                        )
-                    }
-                }
                 if (onSaveToDevice != null) {
                     IconButton(
                         onClick = onSaveToDevice,

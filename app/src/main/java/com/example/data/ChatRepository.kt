@@ -659,11 +659,23 @@ class ChatRepository(
             val uid = requireUserId()
             val cleanName = groupName.trim().take(80)
             require(cleanName.isNotEmpty()) { "Please enter a group name." }
-            require(selectedMembers.isNotEmpty()) { "Pick at least one member for your study group." }
-
-            val members = (listOf(myProfile) + selectedMembers).distinctBy { it.uid }.take(50)
-            val participantUids = members.map { it.uid }
-            val namesMap = members.associate { it.uid to it.displayName.take(60) }
+            val creatorProfile = UserProfile(
+                uid = uid,
+                id = uid,
+                displayName = myProfile.displayName.ifBlank { "User" },
+                role = myProfile.role,
+                subject = myProfile.subject
+            )
+            val members = (listOf(creatorProfile) + selectedMembers)
+                .map { m ->
+                    val resolvedUid = m.uid.ifBlank { m.id }
+                    m.copy(uid = resolvedUid, id = resolvedUid)
+                }
+                .filter { it.uid.isNotBlank() }
+                .distinctBy { it.uid }
+                .take(50)
+            val participantUids = members.map { it.uid }.toMutableList().apply { if (uid !in this) add(uid) }
+            val namesMap = members.associate { it.uid to it.displayName.take(60).ifBlank { "Member" } }
             val rolesMap = members.associate { it.uid to it.parsedRole.key }
             val unreadMap = members.associate { it.uid to 0L }
             val inviteCode = Conversation.generateInviteCode()
@@ -1210,7 +1222,7 @@ class ChatRepository(
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
                     val model = doc.toObject(ChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    if (model != null) MessageUiItem(model, doc.metadata.hasPendingWrites()) else null
+                    if (model != null && currentUserId !in model.deletedFor) MessageUiItem(model, doc.metadata.hasPendingWrites()) else null
                 }.sortedBy { it.message.createdAt ?: Timestamp(Long.MAX_VALUE / 2, 0) }
             }
             .catch { error ->
@@ -1717,6 +1729,23 @@ class ChatRepository(
                     OperationType.UPDATE
                 )
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMessageForMe(conversationId: String, messageId: String): Result<Unit> {
+        val path = "conversations/$conversationId/messages/$messageId"
+        return try {
+            val uid = requireUserId()
+            db.collection("conversations").document(conversationId)
+                .collection("messages").document(messageId)
+                .update("deletedFor", FieldValue.arrayUnion(uid))
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

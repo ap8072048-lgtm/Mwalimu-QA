@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.onGoogleSignInClicked
-import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CloveAmberLight
 import com.example.ui.theme.ZanzibarTeal
@@ -71,8 +70,6 @@ import com.example.ui.theme.ZanzibarTealDark
 
 @Composable
 fun AuthScreen(
-    language: AppLanguage,
-    onLanguageChanged: (AppLanguage) -> Unit,
     onAuthSuccess: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -91,52 +88,6 @@ fun AuthScreen(
         val isWideLandscape = maxWidth >= 640.dp && maxHeight < 540.dp
         val waveBackColor = MaterialTheme.colorScheme.background.copy(alpha = 0.25f)
         val waveFrontColor = MaterialTheme.colorScheme.background
-
-        val languagePill: @Composable (Boolean) -> Unit = { darkSurface ->
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (darkSurface) Color.Black.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(
-                    1.dp,
-                    if (darkSurface) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
-                )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppLanguage.entries.forEach { option ->
-                        val selected = language == option
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    when {
-                                        selected && darkSurface -> Color.White
-                                        selected -> MaterialTheme.colorScheme.primary
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .clickable { onLanguageChanged(option) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("auth_lang_${option.code}")
-                        ) {
-                            Text(
-                                text = option.shortLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = when {
-                                    selected && darkSurface -> ZanzibarTealDark
-                                    selected -> MaterialTheme.colorScheme.onPrimary
-                                    darkSurface -> Color.White
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         val actionColumn: @Composable (Modifier) -> Unit = { colModifier ->
             Column(
@@ -163,11 +114,7 @@ fun AuthScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = if (language == AppLanguage.SWAHILI) {
-                                "Uliza maswali, tuma picha, sauti na nyaraka na walimu au wanafunzi wenzako."
-                            } else {
-                                "Chat directly with tutors and classmates. Send photos, voice notes, and study files."
-                            },
+                            text = "Chat directly with tutors and classmates. Send photos, voice notes, and study files.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -275,7 +222,7 @@ fun AuthScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (language == AppLanguage.SWAHILI) "Salama na Google Sign-In" else "Secured with Google Sign-In",
+                        text = "Secured with Google Sign-In",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -365,15 +312,6 @@ fun AuthScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = 440.dp)
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        languagePill(false)
-                    }
                     actionColumn(Modifier.fillMaxWidth())
                 }
             }
@@ -427,14 +365,7 @@ fun AuthScreen(
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            languagePill(true)
-                        }
-
-                        Spacer(Modifier.height(if (isCompactWidth) 6.dp else 10.dp))
+                        Spacer(Modifier.height(if (isCompactWidth) 16.dp else 22.dp))
 
                         Surface(
                             modifier = Modifier.size(if (isCompactWidth) 80.dp else 96.dp),

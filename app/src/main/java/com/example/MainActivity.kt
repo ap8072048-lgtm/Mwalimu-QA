@@ -88,10 +88,8 @@ import com.example.ui.components.InAppAlert
 import com.example.ui.components.InAppMessageBanner
 import com.example.ui.components.JoinGroupDialog
 import com.example.ui.components.LoadingStateView
-import com.example.ui.i18n.AppLanguage
-import com.example.ui.i18n.LanguagePrefs
+import com.example.ui.i18n.EnglishStrings
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ChatsListScreen
@@ -162,7 +160,6 @@ private fun MwalimuAppRoot(
     onConsumeDeepLink: () -> Unit
 ) {
     val context = LocalContext.current
-    var language by remember { mutableStateOf(LanguagePrefs.load(context)) }
     var themeMode by remember { mutableStateOf(AppPrefs.loadThemeMode(context)) }
     var fontSize by remember { mutableStateOf(AppPrefs.loadChatFontSize(context)) }
     var hapticsEnabled by remember { mutableStateOf(AppPrefs.loadHapticsEnabled(context)) }
@@ -176,10 +173,6 @@ private fun MwalimuAppRoot(
         AppPrefs.saveNotificationsEnabled(context, granted)
     }
 
-    val handleLanguageChange: (AppLanguage) -> Unit = { selected ->
-        language = selected
-        LanguagePrefs.save(context, selected)
-    }
     val handleThemeChange: (ThemeMode) -> Unit = { selected ->
         themeMode = selected
         AppPrefs.saveThemeMode(context, selected)
@@ -217,29 +210,25 @@ private fun MwalimuAppRoot(
 
     MwalimuTheme(darkTheme = useDarkTheme) {
         CompositionLocalProvider(
-            LocalAppStrings provides stringsFor(language),
+            LocalAppStrings provides EnglishStrings,
             LocalChatFontScale provides fontSize.scale,
             LocalHapticsEnabled provides hapticsEnabled
         ) {
             val user = currentUser
             if (user == null) {
                 AuthScreen(
-                    language = language,
-                    onLanguageChanged = handleLanguageChange,
                     onAuthSuccess = { currentUser = Firebase.auth.currentUser }
                 )
             } else {
                 key(user.uid) {
                     AuthenticatedWorkspace(
                         user = user,
-                        language = language,
                         themeMode = themeMode,
                         fontSize = fontSize,
                         hapticsEnabled = hapticsEnabled,
                         notificationsEnabled = notificationsEnabled,
                         deepLinkConversationId = deepLinkConversationId,
                         onConsumeDeepLink = onConsumeDeepLink,
-                        onLanguageChanged = handleLanguageChange,
                         onThemeModeChanged = handleThemeChange,
                         onFontSizeChanged = handleFontSizeChange,
                         onHapticsChanged = handleHapticsChange,
@@ -254,14 +243,12 @@ private fun MwalimuAppRoot(
 @Composable
 private fun AuthenticatedWorkspace(
     user: FirebaseUser,
-    language: AppLanguage,
     themeMode: ThemeMode,
     fontSize: ChatFontSize,
     hapticsEnabled: Boolean,
     notificationsEnabled: Boolean,
     deepLinkConversationId: String?,
     onConsumeDeepLink: () -> Unit,
-    onLanguageChanged: (AppLanguage) -> Unit,
     onThemeModeChanged: (ThemeMode) -> Unit,
     onFontSizeChanged: (ChatFontSize) -> Unit,
     onHapticsChanged: (Boolean) -> Unit,
@@ -729,12 +716,10 @@ private fun AuthenticatedWorkspace(
                                                 conversationCount = conversationCount,
                                                 savedNotesCount = savedNotesCount,
                                                 blockedUsers = blockedUsers,
-                                                language = language,
                                                 themeMode = themeMode,
                                                 fontSize = fontSize,
                                                 hapticsEnabled = hapticsEnabled,
                                                 notificationsEnabled = notificationsEnabled,
-                                                onLanguageChanged = onLanguageChanged,
                                                 onThemeModeChanged = onThemeModeChanged,
                                                 onFontSizeChanged = onFontSizeChanged,
                                                 onHapticsChanged = onHapticsChanged,
